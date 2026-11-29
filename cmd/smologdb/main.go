@@ -333,8 +333,39 @@ func newHitsHandler(s storage.LogStorage) http.Handler {
 	})
 }
 
-// withAdmin adds GET /health and GET /metrics in front of a role's own handler.
-// TODO(#12): not implemented yet; it passes every request straight to next.
 func withAdmin(next http.Handler) http.Handler {
-	return next
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte("ok"))
+		case "/metrics":
+			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+			fmt.Fprintf(w, "# HELP smologdb_logical_bytes_ingested_total Uncompressed bytes received\n")
+			fmt.Fprintf(w, "# TYPE smologdb_logical_bytes_ingested_total counter\n")
+			fmt.Fprintf(w, "smologdb_logical_bytes_ingested_total %d\n", storage.Metrics.LogicalBytesIngested.Load())
+
+			fmt.Fprintf(w, "\n# HELP smologdb_bytes_written_to_disk_total Bytes written to disk including write amplification\n")
+			fmt.Fprintf(w, "# TYPE smologdb_bytes_written_to_disk_total counter\n")
+			fmt.Fprintf(w, "smologdb_bytes_written_to_disk_total %d\n", storage.Metrics.BytesWrittenToDisk.Load())
+
+			fmt.Fprintf(w, "\n# HELP smologdb_bytes_live_on_disk Current on-disk storage size\n")
+			fmt.Fprintf(w, "# TYPE smologdb_bytes_live_on_disk gauge\n")
+			fmt.Fprintf(w, "smologdb_bytes_live_on_disk %d\n", storage.Metrics.BytesLiveOnDisk.Load())
+
+			fmt.Fprintf(w, "\n# HELP smologdb_parts_created_total Parts written to disk\n")
+			fmt.Fprintf(w, "# TYPE smologdb_parts_created_total counter\n")
+			fmt.Fprintf(w, "smologdb_parts_created_total %d\n", storage.Metrics.PartsCreated.Load())
+
+			fmt.Fprintf(w, "\n# HELP smologdb_merges_total Merge operations completed\n")
+			fmt.Fprintf(w, "# TYPE smologdb_merges_total counter\n")
+			fmt.Fprintf(w, "smologdb_merges_total %d\n", storage.Metrics.MergesCount.Load())
+
+			fmt.Fprintf(w, "\n# HELP smologdb_rows_merged_total Rows processed through merges\n")
+			fmt.Fprintf(w, "# TYPE smologdb_rows_merged_total counter\n")
+			fmt.Fprintf(w, "smologdb_rows_merged_total %d\n", storage.Metrics.RowsMerged.Load())
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
 }
