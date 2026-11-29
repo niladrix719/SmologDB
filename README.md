@@ -2,8 +2,6 @@
 
 A small log database I built to understand how time series databases work on the inside. It stores logs in compressed columns with a bloom filter per block, merges parts as they pile up like an LSM tree, splits data across storage nodes, and ships with an agent that tails files or accepts JSON over HTTP and keeps a disk queue so nothing is lost while the cluster is down.
 
-About 4,700 lines of Go plus 3,200 lines of tests. The only dependency is `xxhash`.
-
 ## Try it
 
 ```sh
@@ -100,7 +98,7 @@ Words are case-sensitive and punctuation is ignored, so `hello!` searches for th
 make ui        # then open http://127.0.0.1:3000
 ```
 
-One page with three tabs. **Cluster** starts and stops storage nodes and the router, adds or removes nodes, and shows each process's output. **Agent** sets which log files to collect and shows how far into each one it has read, and can run a fake log generator. **Search** takes the query syntax above and has a **Live** toggle that refreshes every 2 seconds. The histogram of matches over time, the total and the query stats need the router's `/hits` endpoint, which isn't written yet (item 14 in `TODO.md`); until then the page shows the rows without them. Processes started from the UI write their output to `cluster-data/logs/` and are listed in `cluster-data/procs.json`, so if the UI crashes they keep running and it re-attaches to them on its next start. Configuration is saved to `cluster-data/cluster.json`, and every node's data lives under `cluster-data/` too. The UI only accepts requests from this machine, since it can start processes and read files.
+A search page for a running cluster. Start one with `make demo` or by hand as above; the page talks to the router on `127.0.0.1:9000`, and `SMOLOGDB_ROUTER=http://host:port` points it elsewhere. It takes the query syntax above, draws a histogram of matches over time from the router's `/hits`, shows how the query ran (blocks skipped by time and by the bloom filter), and has a **Live** toggle that refreshes every 2 seconds. Click a row to see all its fields; the fields sidebar and the + / − buttons narrow the search, and the URL holds the search, so a link reproduces it. Press `/` to jump to the search box. It only accepts requests from this machine.
 
 ## Numbers
 

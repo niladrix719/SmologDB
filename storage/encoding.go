@@ -1,11 +1,10 @@
 package storage
 
 import (
-	"bytes"
-	"compress/flate"
 	"fmt"
-	"io"
 	"strconv"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 type ValueType byte
@@ -87,19 +86,14 @@ func EncodeValues(dst []byte, values []string) ([]byte, ValueType, *Dict) {
 		strBtyes = MarshalString(strBtyes, val)
 	}
 
-	var buf bytes.Buffer
-	w, err := flate.NewWriter(&buf, flate.BestCompression)
+	encoder, err := zstd.NewWriter(nil)
 	if err != nil {
 		panic(err)
 	}
-	if _, err := w.Write(strBtyes); err != nil {
-		panic(err)
-	}
-	if err := w.Close(); err != nil {
-		panic(err)
-	}
+	defer encoder.Close()
 
-	dst = append(dst, buf.Bytes()...)
+	dst = encoder.EncodeAll(strBtyes, dst)
+
 	return dst, ValueTypeString, nil
 }
 
@@ -136,9 +130,12 @@ func DecodeValues(dst []string, src []byte, vt ValueType, dict *Dict, count int)
 		return dst, nil
 
 	case ValueTypeString:
-		r := flate.NewReader(bytes.NewReader(src))
-		defer r.Close()
-		decompressed, err := io.ReadAll(r)
+		decoder, err := zstd.NewReader(nil)
+		if err != nil {
+			return nil, err
+		}
+		defer decoder.Close()
+		decompressed, err := decoder.DecodeAll(src, nil)
 		if err != nil {
 			return nil, err
 		}
