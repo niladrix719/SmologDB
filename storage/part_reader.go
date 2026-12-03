@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
 type part struct {
@@ -237,8 +239,8 @@ func (p *part) searchBlockHeaders(q *Query, ss *SearchStats) []*blockHeader {
 
 func (p *part) mustReadBlockRows(bh *blockHeader, q *Query, ss *SearchStats) []Row {
 	var ts []int64
-	var vals []string
 	var cols []column
+	var remainingCols []column
 	var allRows []Row
 	var rows []Row
 	var n int
@@ -253,7 +255,63 @@ func (p *part) mustReadBlockRows(bh *blockHeader, q *Query, ss *SearchStats) []R
 	if err != nil {
 		panic(err)
 	}
+	queryCols := q.Columns()
+	cols = p.mustReadColumns(
+		bh,
+		func(name string) bool { return slices.Contains(queryCols, name) },
+		ss,
+	)
+	b := block{
+		streamID:     bh.streamID,
+		timestamps:   ts,
+		columns:      cols,
+		constColumns: bh.constColumns,
+	}
+	ss.BlocksScanned++
+	allRows = b.appendRows(nil)
+	var hits []int
+	for i, row := range allRows {
+		ss.RowsScanned++
+		if q.MatchesRow(&row) {
+			ss.RowsMatched++
+			hits = append(hits, i)
+		}
+	}
+	if len(hits) == 0 {
+		return nil
+	}
+	remainingCols = p.mustReadColumns(
+		bh,
+		func(name string) bool { return !slices.Contains(queryCols, name) },
+		ss,
+	)
+	cols = append(cols, remainingCols...)
+	slices.SortFunc(cols, func(a, b column) int {
+		return strings.Compare(a.name, b.name)
+	})
+	b = block{
+		streamID:     bh.streamID,
+		timestamps:   ts,
+		columns:      cols,
+		constColumns: bh.constColumns,
+	}
+	allRows = b.appendRows(nil)
+	for _, idx := range hits {
+		rows = append(rows, allRows[idx])
+	}
+	ss.BloomTruePositive++
+	return rows
+}
+
+func (p *part) mustReadColumns(bh *blockHeader, want func(name string) bool, ss *SearchStats) []column {
+	var vals []string
+	var cols []column
+	var n int
+	var err error
 	for _, colh := range bh.columns {
+		if !want(colh.name) {
+			continue
+		}
 		valuesBuf := make([]byte, colh.valuesSize)
 		n, err = p.valuesFile.ReadAt(valuesBuf, int64(colh.valuesOffset))
 		ss.BytesReadFromDisk += int64(n)
@@ -270,25 +328,7 @@ func (p *part) mustReadBlockRows(bh *blockHeader, q *Query, ss *SearchStats) []R
 		}
 		cols = append(cols, col)
 	}
-	b := block{
-		streamID:     bh.streamID,
-		timestamps:   ts,
-		columns:      cols,
-		constColumns: bh.constColumns,
-	}
-	ss.BlocksScanned++
-	allRows = b.appendRows(allRows)
-	for _, row := range allRows {
-		ss.RowsScanned++
-		if q.MatchesRow(&row) {
-			ss.RowsMatched++
-			rows = append(rows, row)
-		}
-	}
-	if len(rows) > 0 {
-		ss.BloomTruePositive++
-	}
-	return rows
+	return cols
 }
 
 func (p *part) mustReadAllRows() []Row {
@@ -325,24 +365,11 @@ func (p *part) mustReadAllRows() []Row {
 		if err != nil {
 			panic(err)
 		}
-
-		var columns []column
-		for _, colh := range bh.columns {
-			valsBuf := make([]byte, colh.valuesSize)
-			_, err = p.valuesFile.ReadAt(valsBuf, int64(colh.valuesOffset))
-			if err != nil {
-				panic(err)
-			}
-			var vals []string
-			vals, err = DecodeValues(nil, valsBuf, colh.valueType, colh.dict, int(bh.rowsCount))
-			if err != nil {
-				panic(err)
-			}
-			columns = append(columns, column{
-				name:   colh.name,
-				values: vals,
-			})
-		}
+		columns := p.mustReadColumns(
+			&bh,
+			func(string) bool { return true },
+			&SearchStats{},
+		)
 
 		b := block{
 			streamID:     bh.streamID,
