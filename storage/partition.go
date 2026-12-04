@@ -6,8 +6,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -190,6 +192,11 @@ func (pt *partition) maybeMergeParts() {
 	Metrics.RowsMerged.Add(int64(partmd.RowsCount))
 }
 
+type blockRef struct {
+	p  *part
+	bh *blockHeader
+}
+
 func (pt *partition) search(q *Query, ss *SearchStats) []Row {
 	var rows []Row
 	for _, row := range pt.inmemRows {
@@ -197,6 +204,7 @@ func (pt *partition) search(q *Query, ss *SearchStats) []Row {
 			rows = append(rows, row)
 		}
 	}
+	var blocks []blockRef
 	for _, part := range pt.parts {
 		ss.PartsTotal++
 		if q.MaxTimestamp < part.md.MinTimestamp || q.MinTimestamp > part.md.MaxTimestamp {
@@ -204,8 +212,26 @@ func (pt *partition) search(q *Query, ss *SearchStats) []Row {
 		}
 		ss.PartsOpened++
 		for _, bh := range part.searchBlockHeaders(q, ss) {
-			rows = append(rows, part.mustReadBlockRows(bh, q, ss)...)
+			blocks = append(blocks, blockRef{part, bh})
 		}
+	}
+	blockRows := make([][]Row, len(blocks))
+	blockStats := make([]SearchStats, len(blocks))
+	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var wg sync.WaitGroup
+	for i, b := range blocks {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			blockRows[i] = b.p.mustReadBlockRows(b.bh, q, &blockStats[i])
+		}()
+	}
+	wg.Wait()
+	for i := range blocks {
+		rows = append(rows, blockRows[i]...)
+		ss.Merge(&blockStats[i])
 	}
 	return rows
 }
