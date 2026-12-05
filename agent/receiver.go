@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"slices"
@@ -36,6 +37,8 @@ type ParseParams struct {
 	MsgFields []string
 
 	TimeFields []string
+
+	LenientTime bool
 }
 
 func (p ParseParams) withDefaults() ParseParams {
@@ -59,16 +62,28 @@ func ParseJSONLine(line []byte, p *ParseParams, now int64) (storage.Row, error) 
 	if err != nil || obj == nil {
 		return storage.Row{}, fmt.Errorf("invalid json object: %v", err)
 	}
+	if _, err := dec.Token(); err != io.EOF {
+		return storage.Row{}, fmt.Errorf("trailing data after json object")
+	}
 	out := map[string]string{}
 	flatenObject("", obj, out)
 	row.Timestamp = now
 	for _, t := range pp.TimeFields {
 		v, ok := out[t]
 		if ok {
-			row.Timestamp, err = parseTimestamp(v, now)
+			var ts int64
+			ts, err = parseTimestamp(v, now)
 			if err != nil {
-				return storage.Row{}, err
+				if !pp.LenientTime {
+					return storage.Row{}, err
+				}
+				if t == "_time" {
+					out["orig_time"] = v
+					delete(out, t)
+				}
+				break
 			}
+			row.Timestamp = ts
 			delete(out, t)
 			break
 		}

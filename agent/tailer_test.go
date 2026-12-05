@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/niladrix719/smologdb/storage"
 )
 
 func strs(lines [][]byte) []string {
@@ -136,5 +139,50 @@ func TestCheckpoints(t *testing.T) {
 	}
 	if got := loadCheckpoints(path); got == nil || len(got) != 0 {
 		t.Fatalf("corrupt file: got %v, want an empty non-nil map", got)
+	}
+}
+
+func TestLineToRowJSON(t *testing.T) {
+	const path, now = "/var/log/app.log", int64(42)
+	dec4 := time.Date(2026, 12, 4, 17, 24, 52, 0, time.UTC).UnixNano()
+	stream := storage.StreamIDForLabels([]storage.Field{{Name: "file", Value: path}})
+	f := func(kv ...string) []storage.Field {
+		var out []storage.Field
+		for i := 0; i < len(kv); i += 2 {
+			out = append(out, storage.Field{Name: kv[i], Value: kv[i+1]})
+		}
+		return out
+	}
+	cases := []struct {
+		name, line string
+		want       []storage.Field // sorted by name
+		ts         int64
+	}{
+		{"plain text", "2026-12-04T17:24:52Z WARN x", f("_msg", "2026-12-04T17:24:52Z WARN x", "file", path), now},
+		{"json fields", `{"_msg":"hi","level":"warn","user":37}`, f("_msg", "hi", "file", path, "level", "warn", "user", "37"), now},
+		{"msg and time are consumed", `{"msg":"hi","time":"2026-12-04T17:24:52Z"}`, f("_msg", "hi", "file", path), dec4},
+		{"unix seconds", `{"message":"hi","ts":1796405092}`, f("_msg", "hi", "file", path), dec4},
+		{"no message field: the raw line is the message", `{"level":"info"}`, f("_msg", `{"level":"info"}`, "file", path, "level", "info"), now},
+		{"unreadable time stays a field", `{"_msg":"hi","time":"yesterday"}`, f("_msg", "hi", "file", path, "time", "yesterday"), now},
+		{"unreadable _time moves to orig_time", `{"_msg":"hi","_time":"yesterday"}`, f("_msg", "hi", "file", path, "orig_time", "yesterday"), now},
+		{"leading spaces", `   {"_msg":"hi"}`, f("_msg", "hi", "file", path), now},
+		{"not json", `{not json`, f("_msg", `{not json`, "file", path), now},
+		{"trailing data", `{"_msg":"x"} extra`, f("_msg", `{"_msg":"x"} extra`, "file", path), now},
+		{"array", `[1,2]`, f("_msg", `[1,2]`, "file", path), now},
+		{"own file key kept as orig_file", `{"_msg":"x","file":"/other"}`, f("_msg", "x", "file", path, "orig_file", "/other"), now},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			row := lineToRow(path, []byte(c.line), now)
+			if !slices.Equal(row.Fields, c.want) {
+				t.Errorf("fields %v, want %v", row.Fields, c.want)
+			}
+			if row.Timestamp != c.ts {
+				t.Errorf("timestamp %d, want %d", row.Timestamp, c.ts)
+			}
+			if row.StreamID != stream {
+				t.Errorf("StreamID %d, want %d: JSON and plain lines of one file are one stream", row.StreamID, stream)
+			}
+		})
 	}
 }

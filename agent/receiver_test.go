@@ -249,3 +249,33 @@ func TestReceiverHandler(t *testing.T) {
 		}
 	})
 }
+
+func TestParseJSONLineStrict(t *testing.T) {
+	if _, err := ParseJSONLine([]byte(`{"_msg":"x"} extra`), &ParseParams{}, 42); err == nil {
+		t.Error("trailing data after the object was accepted; it would be silently dropped")
+	}
+	if _, err := ParseJSONLine([]byte(`{"_msg":"x","_time":"yesterday"}`), &ParseParams{}, 42); err == nil {
+		t.Error("an unreadable _time was accepted without LenientTime; /ingest must reject it")
+	}
+}
+
+func TestParseJSONLineLenientTime(t *testing.T) {
+	lenient := &ParseParams{TimeFields: []string{"time", "_time"}, LenientTime: true}
+
+	row, err := ParseJSONLine([]byte(`{"_msg":"x","time":"yesterday"}`), lenient, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Timestamp != 42 || fieldOf(row, "time") != "yesterday" {
+		t.Errorf("timestamp %d, time=%q: want now (42) and the field kept as it was", row.Timestamp, fieldOf(row, "time"))
+	}
+
+	// /select puts the row time in "_time", which would hide the bad value, so it moves.
+	row, err = ParseJSONLine([]byte(`{"_msg":"x","_time":"yesterday"}`), lenient, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"_msg", "orig_time"}; !slices.Equal(names(row), want) || fieldOf(row, "orig_time") != "yesterday" {
+		t.Errorf("fields %v, want %v with orig_time=yesterday", row.Fields, want)
+	}
+}

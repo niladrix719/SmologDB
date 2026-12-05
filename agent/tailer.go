@@ -10,6 +10,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -81,11 +83,36 @@ func readNewLines(path string, offset int64) (lines [][]byte, newOffset int64, e
 	return lns, nwOffset, nil
 }
 
+var tailJSON = ParseParams{
+	MsgFields:   []string{"_msg", "msg", "message"},
+	TimeFields:  []string{"_time", "time", "timestamp", "ts"},
+	LenientTime: true,
+}
+
 func lineToRow(path string, line []byte, now int64) storage.Row {
-	labels := []storage.Field{{Name: "file", Value: path}}
+	streamID := storage.StreamIDForLabels([]storage.Field{{Name: "file", Value: path}})
+	if bytes.HasPrefix(bytes.TrimLeft(line, " \t"), []byte("{")) {
+		if row, err := ParseJSONLine(line, &tailJSON, now); err == nil {
+			// tailJSON has no StreamFields, so ParseJSONLine gave every file the same stream.
+			row.StreamID = streamID
+			for i := range row.Fields {
+				if row.Fields[i].Name == "file" {
+					row.Fields[i].Name = "orig_file"
+				}
+			}
+			if _, ok := row.GetField("_msg"); !ok {
+				row.Fields = append(row.Fields, storage.Field{Name: "_msg", Value: string(line)})
+			}
+			row.Fields = append(row.Fields, storage.Field{Name: "file", Value: path})
+			slices.SortFunc(row.Fields, func(a, b storage.Field) int {
+				return strings.Compare(a.Name, b.Name)
+			})
+			return row
+		}
+	}
 	return storage.Row{
 		Timestamp: now,
-		StreamID:  storage.StreamIDForLabels(labels),
+		StreamID:  streamID,
 		Fields: []storage.Field{
 			{Name: "_msg", Value: string(line)},
 			{Name: "file", Value: path},
