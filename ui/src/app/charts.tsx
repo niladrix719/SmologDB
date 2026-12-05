@@ -27,9 +27,9 @@ function per(stepMs: number) {
 function at(ms: number, stepMs: number) {
   const d = new Date(ms);
   if (stepMs >= 30 * 60_000) {
-    return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   }
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: stepMs < 60_000 ? "2-digit" : undefined });
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: stepMs < 60_000 ? "2-digit" : undefined, hourCycle: "h23" });
 }
 
 // Matches over time as one strip of bars. Hover a bar for its slot and count; HitsTable has the same numbers.

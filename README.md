@@ -1,14 +1,12 @@
 <img width="2172" height="724" alt="SmologDB Dark Tech Banner" src="https://github.com/user-attachments/assets/fa135761-df0d-4838-aa6e-8368b4ca53c6" />
 
-A small log database I wrote to learn how time-series databases work. Columnar parts with per-block bloom filters, LSM-style merges, sharding across storage nodes, and an agent with a disk queue.
+A small logs storage time series database. Columnar parts with per-block bloom filters, LSM-style merges, sharding across storage nodes, and an agent with a disk queue.
 
 ```
  app.log ──tail──┐
                  ├──> agent :9429 ──> router :9000 ──┬──> storage :9001
  curl ──HTTP─────┘    (disk queue)                   └──> storage :9002
 ```
-
-Internals are in [`docs/`](docs/).
 
 ## Quick start
 

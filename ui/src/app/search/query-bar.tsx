@@ -3,8 +3,8 @@
 import { useEffect, useRef } from "react";
 import { LIMITS, LIVE_EVERY_MS, RANGES, type Query } from "./use-search";
 
-const control =
-  "h-8 rounded border border-line bg-canvas text-[13px] text-fg outline-none focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent";
+const base = "h-8 rounded border bg-canvas text-[13px] outline-none focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent";
+const control = `${base} border-line text-fg`;
 
 function Select({ label, value, onChange, children }: { label: string; value: string | number; onChange: (v: string) => void; children: React.ReactNode }) {
   return (
@@ -92,7 +92,7 @@ export function QueryBar({ draft, onDraft, onSearch, live, onLive, loading }: Pr
           aria-pressed={live}
           onClick={() => onLive(!live)}
           title={`Re-run the search every ${LIVE_EVERY_MS / 1000} seconds`}
-          className={`${control} order-2 inline-flex items-center gap-1.5 px-2.5 sm:order-none ${live ? "border-accent text-accent" : "text-muted hover:text-fg"}`}
+          className={`${base} order-2 inline-flex items-center gap-1.5 px-2.5 sm:order-none ${live ? "border-accent text-accent" : "border-line text-muted hover:text-fg"}`}
         >
           <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${live ? "bg-accent motion-safe:animate-pulse" : "bg-faint"}`} />
           Live
