@@ -119,7 +119,9 @@ func (s *Storage) MustAddRows(rows []storage.Row) {
 			s.nodes[nIdx].pending = nil
 			s.nodes[nIdx].pendingBytes = 0
 			s.nodes[nIdx].lastFlush = time.Now()
-			s.nodes[nIdx].flush(s, toSend)
+			if err := s.nodes[nIdx].flush(s, toSend); err != nil {
+				log.Printf("%v", err)
+			}
 		}
 		s.nodes[nIdx].mu.Unlock()
 	}
@@ -136,7 +138,9 @@ func (s *Storage) MustForceFlush() {
 			node.pending = nil
 			node.pendingBytes = 0
 			node.mu.Unlock()
-			node.flush(s, toSend)
+			if err := node.flush(s, toSend); err != nil {
+				log.Printf("%v", err)
+			}
 		}(node)
 	}
 	wg.Wait()
@@ -187,25 +191,24 @@ func (s *Storage) NodeReroutedRows() []int64 {
 	return counts
 }
 
-func (sn *storageNode) flush(s *Storage, rows []storage.Row) {
+func (sn *storageNode) flush(s *Storage, rows []storage.Row) error {
 	if len(rows) == 0 {
-		return
+		return nil
 	}
 	rowsToSend := internalapi.MarshalRowBatch(nil, rows)
 	err := sn.sendInsertRequest(rowsToSend)
 	var rej *errRejected
 	if errors.As(err, &rej) {
 		s.rowsRejected.Add(int64(len(rows)))
-		log.Printf("%s rejected a batch of %d rows, dropping it: %v", sn.addr, len(rows), err)
-		return
+		return fmt.Errorf("%s rejected a batch of %d rows, dropping it: %v", sn.addr, len(rows), err)
 	}
 	if err != nil {
-		send := s.sendToAnyNode(rowsToSend, len(rows))
-		if !send {
-			log.Printf("failed to %s flush: %v", sn.addr, err)
-			return
+		err := s.sendToAnyNode(rowsToSend, len(rows))
+		if err != nil {
+			return fmt.Errorf("failed to %s flush: %v", sn.addr, err)
 		}
 	}
+	return nil
 }
 
 func (sn *storageNode) flushLoop(s *Storage) {
@@ -227,7 +230,9 @@ func (sn *storageNode) flushLoop(s *Storage) {
 			sn.pendingBytes = 0
 			sn.lastFlush = time.Now()
 			sn.mu.Unlock()
-			sn.flush(s, toSend)
+			if err := sn.flush(s, toSend); err != nil {
+				log.Printf("%v", err)
+			}
 		}
 	}
 }
@@ -261,7 +266,7 @@ func (sn *storageNode) sendInsertRequest(data []byte) error {
 	return nil
 }
 
-func (s *Storage) sendToAnyNode(data []byte, rowsCount int) bool {
+func (s *Storage) sendToAnyNode(data []byte, rowsCount int) error {
 	start := rand.IntN(len(s.nodes))
 	for i := range s.nodes {
 		idx := (start + i) % len(s.nodes)
@@ -270,18 +275,17 @@ func (s *Storage) sendToAnyNode(data []byte, rowsCount int) bool {
 			var rej *errRejected
 			if errors.As(err, &rej) {
 				s.rowsRejected.Add(int64(rowsCount))
-				log.Printf("%s rejected a rerouted batch of %d rows, dropping it: %v", s.nodes[idx].addr, rowsCount, err)
-				return true
+				return fmt.Errorf("%s rejected a rerouted batch of %d rows, dropping it: %v", s.nodes[idx].addr, rowsCount, err)
 			}
 			if err != nil {
 				s.nodes[idx].disabledUntil.Store(time.Now().Add(s.nodeDisableDuration).UnixNano())
 				continue
 			}
 			s.nodes[idx].reroutedCount.Add(int64(rowsCount))
-			return true
+			return nil
 		}
 	}
-	return false
+	return errors.New("no storage node available(all failed or disabled)")
 }
 
 func (s *Storage) RowsRejected() int64 {
