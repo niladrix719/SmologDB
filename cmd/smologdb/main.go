@@ -220,7 +220,7 @@ func newSelectHandler(s storage.LogStorage) http.Handler {
 		params := r.URL.Query()
 		query := params.Get("q")
 
-		filters, err := storage.ParseFilters(query, "_msg")
+		pq, err := storage.ParseQuery(query, "_msg")
 		if err != nil {
 			http.Error(w, "bad q: "+err.Error(), http.StatusBadRequest)
 			return
@@ -233,7 +233,7 @@ func newSelectHandler(s storage.LogStorage) http.Handler {
 			}
 			limit = min(limit, 10000)
 		}
-		q := &storage.Query{MaxTimestamp: math.MaxInt64, Filters: filters, Limit: limit, Newest: true, AllowPartialResponse: true}
+		q := &storage.Query{MaxTimestamp: math.MaxInt64, Filters: pq.Filters, Limit: limit, Newest: true, AllowPartialResponse: true}
 		var d time.Duration
 		if v := params.Get("since"); v != "" {
 			if d, err = time.ParseDuration(v); err != nil {
@@ -269,12 +269,12 @@ func newHitsHandler(s storage.LogStorage) http.Handler {
 		params := r.URL.Query()
 		query := params.Get("q")
 
-		filters, err := storage.ParseFilters(query, "_msg")
+		pq, err := storage.ParseQuery(query, "_msg")
 		if err != nil {
 			http.Error(w, "bad q: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		q := &storage.Query{MaxTimestamp: math.MaxInt64, Filters: filters, AllowPartialResponse: true}
+		q := &storage.Query{MaxTimestamp: math.MaxInt64, Filters: pq.Filters, AllowPartialResponse: true}
 		var since, offset time.Duration
 		if v := params.Get("since"); v != "" {
 			if since, err = time.ParseDuration(v); err != nil || since <= 0 {
