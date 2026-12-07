@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Go's loader for the demo engine, copied in by make demo-wasm.
+    "public/demo/**",
   ]),
 ]);
 

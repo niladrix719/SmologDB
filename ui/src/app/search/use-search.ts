@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { QueryError, QueryResult } from "../api/query/route";
+import { runQuery } from "../api/query/run";
+import { DEMO, DEMO_ROUTER, demoFetch } from "../demo";
 
 export const RANGES = [
   ["5m", "Last 5 minutes"],
@@ -42,12 +44,10 @@ function toURL(q: Query): string {
 }
 
 async function fetchQuery(q: Query, signal: AbortSignal): Promise<QueryResult> {
-  const res = await fetch("/api/query", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...q, tz: -new Date().getTimezoneOffset() }),
-    signal,
-  });
+  const input = { ...q, tz: -new Date().getTimezoneOffset() };
+  const res = DEMO
+    ? await runQuery(input, DEMO_ROUTER, demoFetch)
+    : await fetch("/api/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const e = data as QueryError;

@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Logo, Segmented, Select, card, label, ring } from "../controls";
+import { DEMO } from "../demo";
 import { Builder } from "./builder";
+import { analysis } from "./query";
 import { LIMITS, LIVE_EVERY_MS, RANGES, type Query } from "./use-search";
 
 const EXAMPLES = [
@@ -47,7 +49,18 @@ export function QueryBar({ draft, onDraft, onSearch, live, onLive, loading, erro
       <header className="sticky top-0 z-30 border-b border-line bg-canvas/80 backdrop-blur-md">
         <div className="flex h-14 items-center gap-2 px-4">
           <Logo />
-          <span className="mr-auto font-mono text-[14px] font-semibold tracking-tight text-fg">smologdb</span>
+          <span className="font-mono text-[14px] font-semibold tracking-tight text-fg">smologdb</span>
+          {DEMO && (
+            <span title="A day of made-up logs, searched by smologdb's real engine compiled to WebAssembly. Nothing leaves this tab." className="ml-1 hidden rounded-md border border-line px-1.5 py-0.5 text-[11px] text-muted sm:inline">
+              Demo · runs in your browser
+            </span>
+          )}
+          <span className="mr-auto" />
+          {DEMO && (
+            <a href="https://github.com/niladrix719/SmologDB" className={`mr-1 rounded-lg px-2 py-1 text-[13px] text-muted hover:text-fg ${ring}`}>
+              GitHub
+            </a>
+          )}
           {/* These two apply at once: they change what's on screen, not what's being typed. */}
           <Select label="Time range" value={draft.range} onChange={(range) => onSearch({ ...draft, range })}>
             {RANGES.map(([v, text]) => (
@@ -90,13 +103,17 @@ export function QueryBar({ draft, onDraft, onSearch, live, onLive, loading, erro
               ]}
               onChange={setMode}
             />
-            <Select label="Rows to show" value={draft.limit} onChange={(v) => onDraft({ ...draft, limit: Number(v) })} className="ml-auto">
-              {LIMITS.map((n) => (
-                <option key={n} value={n}>
-                  {n} rows
-                </option>
-              ))}
-            </Select>
+            <span className="mr-auto" />
+            {/* A "|" query shows every group, so rows only apply to log lines. */}
+            {analysis(draft.q) === null && (
+              <Select label="Rows to show" value={draft.limit} onChange={(v) => onDraft({ ...draft, limit: Number(v) })}>
+                {LIMITS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} rows
+                  </option>
+                ))}
+              </Select>
+            )}
             <button type="submit" className={`h-8 rounded-lg bg-accent-fill px-4 text-[13px] font-semibold text-on-accent hover:brightness-95 ${ring}`}>
               Run
             </button>

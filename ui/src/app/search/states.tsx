@@ -1,5 +1,6 @@
 "use client";
 
+import { DEMO } from "../demo";
 import { RANGES, type Failure, type Query } from "./use-search";
 
 const rangeLabel = (range: string) => RANGES.find(([v]) => v === range)?.[1].toLowerCase() ?? range;
@@ -59,9 +60,10 @@ export function NoData({ router, onRetry }: { router: string; onRetry: () => voi
 }
 
 export function Failed({ failure, onRetry }: { failure: Failure; onRetry: () => void }) {
-  const down = failure.kind === "router-down";
+  // In the demo there's no router to start: the engine runs in the page, and only fails to load.
+  const down = failure.kind === "router-down" && !DEMO;
   return (
-    <Message alert title={down ? "Can't reach the router" : failure.kind === "network" ? "Can't reach this page's server" : "The router answered with an error"}>
+    <Message alert title={DEMO ? "The demo engine didn't load" : down ? "Can't reach the router" : failure.kind === "network" ? "Can't reach this page's server" : "The router answered with an error"}>
       {down ? (
         <>
           <p>This page looks for the router at {failure.router ?? "127.0.0.1:9000"}, and nothing answered there.</p>

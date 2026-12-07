@@ -1,9 +1,10 @@
-.PHONY: help build demo ui test unit integration race crash chaos vet todo clean
+.PHONY: help build demo demo-wasm ui test unit integration race crash chaos vet todo clean
 
 help:
 	@echo "make build        build ./smologdb"
 	@echo "make demo         start a local cluster, feed it logs, query them back"
 	@echo "make ui           run and search a cluster from the browser, http://127.0.0.1:3000"
+	@echo "make demo-wasm    build the engine for the hosted demo (ui/public/demo), no cluster needed"
 	@echo "make unit         package tests (fast)"
 	@echo "make integration  end-to-end tests across storage, router and agent"
 	@echo "make test         both"
@@ -20,6 +21,11 @@ demo:
 
 ui:
 	cd ui && npm install && npm run dev
+
+# The query engine as WebAssembly, for the UI built with NEXT_PUBLIC_DEMO=1.
+demo-wasm:
+	GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o ui/public/demo/engine.wasm ./cmd/demo-wasm
+	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" ui/public/demo/
 
 unit:
 	go test $$(go list ./... | grep -v /integration)
