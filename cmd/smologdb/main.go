@@ -280,16 +280,25 @@ func newSelectHandler(s storage.LogStorage) http.Handler {
 		if ss != nil {
 			w.Header().Set("X-Nodes-Failed", strconv.Itoa(ss.NodesFailed))
 		}
-		enc := json.NewEncoder(w)
 		for _, row := range rows {
-			m := make(map[string]string, len(row.Fields)+1)
-			for _, f := range row.Fields {
-				m[f.Name] = f.Value
+			line := []byte{'{'}
+			add := func(k, v string) {
+				if len(line) > 1 {
+					line = append(line, ',')
+				}
+				kb, _ := json.Marshal(k)
+				vb, _ := json.Marshal(v)
+				line = append(line, kb...)
+				line = append(line, ':')
+				line = append(line, vb...)
 			}
 			if pq.Stats == nil || pq.Stats.Every {
-				m["_time"] = time.Unix(0, row.Timestamp).UTC().Format(time.RFC3339Nano)
+				add("_time", time.Unix(0, row.Timestamp).UTC().Format(time.RFC3339Nano))
 			}
-			enc.Encode(m)
+			for _, f := range row.Fields {
+				add(f.Name, f.Value)
+			}
+			w.Write(append(line, '}', '\n'))
 		}
 	})
 }

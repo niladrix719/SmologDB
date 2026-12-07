@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -137,6 +138,43 @@ func TestSelectEndpoint(t *testing.T) {
 		if code, _, _ := get(t, srv, bad); code != http.StatusBadRequest {
 			t.Errorf("GET %s: status %d, want 400", bad, code)
 		}
+	}
+}
+
+// Each /select line keeps the row's field order, _time first: for a "|" query that's the by
+// fields, then the aggregations in query order, which is how the UI knows the column order.
+func TestSelectKeyOrder(t *testing.T) {
+	s := storage.MustOpenStorage(t.TempDir(), &storage.Config{ShardsCount: 1})
+	defer s.MustClose()
+	s.MustAddRows([]storage.Row{row(time.Now().UnixNano(), "ERROR disk full")})
+	s.MustForceFlush()
+	srv := httptest.NewServer(newSelectHandler(s))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/select?since=1h&q=" + url.QueryEscape("ERROR | count(), avg(nope) as a by _msg every 1m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	// A map would lose the order, so read the first line's keys as tokens.
+	dec := json.NewDecoder(resp.Body)
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		t.Fatalf("first token %v (%v), want {", tok, err)
+	}
+	var names []string
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v string
+		if err := dec.Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, k.(string))
+	}
+	if want := []string{"_time", "_msg", "count", "a"}; !slices.Equal(names, want) {
+		t.Errorf("keys %q, want %q", names, want)
 	}
 }
 
