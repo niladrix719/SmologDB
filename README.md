@@ -1,4 +1,4 @@
-<img width="2172" height="724" alt="SmologDB Dark Tech Banner" src="https://github.com/user-attachments/assets/fa135761-df0d-4838-aa6e-8368b4ca53c6" />
+<img width="2172" height="724" alt="SmologDB Neon Tech Banner" src="https://github.com/user-attachments/assets/e48393e1-d264-4f96-9f8d-2b7b35a55ba3" />
 
 A small logs storage time series database. Columnar parts with per-block bloom filters, LSM-style merges, sharding across storage nodes, and an agent with a disk queue.
 
