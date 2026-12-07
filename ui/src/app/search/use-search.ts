@@ -63,6 +63,8 @@ export function useSearch() {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [loading, setLoading] = useState(true);
   const [live, setLive] = useState(false);
+  // Field names seen in any answer so far, for the builder to suggest.
+  const [fields, setFields] = useState<string[]>([]);
   const inFlight = useRef<AbortController | null>(null);
   const lastRan = useRef<Query>(DEFAULT);
 
@@ -81,6 +83,12 @@ export function useSearch() {
         (data) => {
           if (ctl.signal.aborted) return;
           setResult(data);
+          setFields((prev) => {
+            const next = new Set(prev);
+            data.rows.forEach((r) => r.fields.forEach((f) => f.Name !== "_msg" && next.add(f.Name)));
+            data.table?.by.forEach((n) => next.add(n));
+            return next.size === prev.length ? prev : [...next].sort();
+          });
           setRan(q);
           lastRan.current = q;
           setFailure(null);
@@ -130,5 +138,5 @@ export function useSearch() {
     [run],
   );
 
-  return { draft, setDraft, ran, result, failure, loading, live, setLive, search };
+  return { draft, setDraft, ran, result, failure, loading, live, setLive, search, fields };
 }

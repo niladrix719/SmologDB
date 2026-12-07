@@ -35,7 +35,7 @@ export function FieldsSidebar({ rows, onRefine, className = "" }: Props) {
   const stats = summarize(rows);
   return (
     <aside aria-label="Fields" className={className}>
-      <h2 className="px-4 pt-3 pb-2 text-[11px] text-muted">Fields in these {rows.length.toLocaleString()} rows</h2>
+      <h2 className="px-4 pt-3.5 pb-2.5 font-mono text-[10.5px] font-medium tracking-[0.08em] text-muted uppercase">Fields in these {rows.length.toLocaleString()} rows</h2>
       {stats.length === 0 && <p className="px-4 pb-3 text-[12px] text-muted">These rows have only a message.</p>}
       {stats.map((s) => (
         <section key={s.name} className="border-t border-line px-4 py-2.5">
@@ -51,7 +51,7 @@ export function FieldsSidebar({ rows, onRefine, className = "" }: Props) {
             <ul className="mt-1.5 space-y-px">
               {s.top.map(([value, n]) => (
                 <li key={value} className="group relative flex items-center gap-1 text-[12px]">
-                  <span aria-hidden className="absolute inset-y-0 left-0 rounded-sm bg-accent/10" style={{ width: `${(n / s.seen) * 100}%` }} />
+                  <span aria-hidden className="absolute inset-y-0 left-0 rounded-sm bg-accent-fill/15" style={{ width: `${(n / s.seen) * 100}%` }} />
                   <button
                     type="button"
                     onClick={() => onRefine(s.name, value, false)}

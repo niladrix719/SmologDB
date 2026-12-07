@@ -56,7 +56,20 @@ curl 'http://127.0.0.1:9000/select?q=ERROR%20-debug&since=15m&limit=20'
 
 Terms are ANDed and case-sensitive.
 
-There's also a web UI: `make ui`, then open http://127.0.0.1:3000.
+Add `|` to turn the matches into numbers, one row per group:
+
+```sh
+curl -G 'http://127.0.0.1:9000/select' -d since=1h \
+  --data-urlencode 'q=ERROR | count(), avg(duration) by service every 1m'
+```
+
+| after `\|` | does |
+|---|---|
+| `count()` `avg(f)` `sum(f)` `min(f)` `max(f)` | aggregate; `as name` renames the column |
+| `by f1, f2` | one row per group; a missing field groups as `""` |
+| `every 1m`, `every auto` | one row per time bucket too, its start in `_time` |
+| `sort col desc` | order the rows (`asc` by default) |
+| `top N` | keep the N groups with the most logs (not with `every` yet) |
 
 ## Tests
 

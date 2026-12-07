@@ -64,7 +64,7 @@ export function LogList({ rows, highlight, onRefine }: Props) {
         const newDay = i === 0 || day(rows[i - 1].ms) !== day(row.ms);
         return (
           <li key={`${i} ${key}`}>
-            {newDay && <div className="border-b border-line bg-surface px-4 py-1 font-sans text-[11px] font-medium text-muted">{day(row.ms)}</div>}
+            {newDay && <div className="border-b border-line bg-raised/60 px-4 py-1.5 font-mono text-[10.5px] font-medium tracking-[0.08em] text-muted uppercase">{day(row.ms)}</div>}
             <div
               role="button"
               tabIndex={0}

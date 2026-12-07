@@ -1,45 +1,60 @@
 @import "tailwindcss";
 
-/* Colors by role, not by hue. Every text color keeps at least 4.5:1 contrast on canvas,
-   surface and raised; faint and the *-line colors are for borders and marks only. */
+/* The look: an instrument panel. Ink canvas with a faint dot grid, flat cards with hairline
+   borders, mono for every number and name, one signal-lime accent for what you can act on.
+   Colors by role, not by hue. Every text color keeps at least 4.5:1 contrast on canvas,
+   surface and raised; faint, grid-dot and the *-line colors are for borders and marks only. */
 :root {
-  --canvas: #ffffff;
-  --surface: #f7f7f8;
-  --raised: #eeeef1;
-  --line: #e2e2e7;
-  --fg: #18181b;
-  --muted: #595961;
-  --faint: #a1a1aa;
-  --accent: #2563b0;
-  --mark: #fde68a;
+  --canvas: #f4f4f0;
+  --surface: #ffffff;
+  --raised: #ecece6;
+  --line: #e0e0d9;
+  --fg: #17181b;
+  --muted: #5a5d66;
+  --faint: #a7a9a2;
+  --accent: #3f6b00; /* text, focus rings, active marks */
+  --accent-fill: #c4f042; /* buttons and the logo, with on-accent text */
+  --on-accent: #121500;
+  --mark: #e4f5a0;
   --error: #c03030;
   --error-line: #e05252;
   --warn: #8a5200;
   --warn-line: #e0a100;
-  /* Chart colors, checked for colorblind separation against this background. */
+  --grid-dot: rgb(23 24 27 / 0.08);
+  /* Chart colors, in this order, checked for colorblind separation against this background.
+     3 to 5 are below 3:1 contrast here, so a chart that uses them has a table with the numbers. */
   --chart-1: #2a78d6;
   --chart-2: #eb6834;
   --chart-3: #1baf7a;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --canvas: #0c0c0e;
-    --surface: #131316;
-    --raised: #1c1c20;
-    --line: #2a2a30;
-    --fg: #ececf0;
-    --muted: #a3a3ad;
-    --faint: #55555e;
-    --accent: #5b9cf0;
-    --mark: rgba(234, 179, 8, 0.35);
+    --canvas: #0a0b0c;
+    --surface: #111214;
+    --raised: #1a1c1f;
+    --line: #25272b;
+    --fg: #ececee;
+    --muted: #9a9ca5;
+    --faint: #4b4e55;
+    --accent: #c4f042;
+    --accent-fill: #c4f042;
+    --on-accent: #121500;
+    --mark: rgb(196 240 66 / 0.25);
     --error: #f27b7b;
     --error-line: #e05252;
     --warn: #f0b440;
     --warn-line: #c98500;
+    --grid-dot: rgb(255 255 255 / 0.05);
     --chart-1: #3987e5;
     --chart-2: #d95926;
     --chart-3: #199e70;
+    --chart-4: #d28e05;
+    --chart-5: #e24d8b;
+    --chart-6: #0aac23;
   }
 }
 
@@ -52,6 +67,8 @@
   --color-muted: var(--muted);
   --color-faint: var(--faint);
   --color-accent: var(--accent);
+  --color-accent-fill: var(--accent-fill);
+  --color-on-accent: var(--on-accent);
   --color-mark: var(--mark);
   --color-error: var(--error);
   --color-error-line: var(--error-line);
@@ -62,11 +79,13 @@
 }
 
 body {
-  background: var(--canvas);
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 18px 18px;
   color: var(--fg);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent-fill) 35%, transparent);
 }

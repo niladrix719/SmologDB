@@ -1,4 +1,5 @@
 import { guard } from "@/lib/guard";
+import { analysis, byFields } from "../../search/query";
 
 export type Field = { Name: string; Value: string };
 export type Row = { ts: string; ms: number; fields: Field[] };
@@ -19,10 +20,14 @@ export type Stats = {
   NodesQueried: number;
   NodesFailed: number;
 };
+// The answer to a "|" query: one row per group (per time bucket and group with "every"). cells
+// holds the by fields, then the aggregations; ms is the bucket start, or 0 without "every".
+export type Table = { by: string[]; aggs: string[]; timed: boolean; rows: { ms: number; cells: string[] }[] };
 // matched, hist, stats and nodesQueried come from the router's /hits. They're null when it
-// doesn't answer (it isn't written yet: TODO #14), and the rows are shown without them.
+// doesn't answer, and for a "|" query, which /hits can't draw. table is set only for a "|" query.
 export type QueryResult = {
   rows: Row[];
+  table: Table | null;
   matched: number | null;
   hist: Histogram | null;
   stats: Stats | null;
@@ -68,6 +73,18 @@ function parseRows(ndjson: string): Row[] {
     });
 }
 
+// A "|" query's lines. JSON objects don't say which keys are by fields, so those come from the query.
+function parseTable(ndjson: string, by: string[]): Table {
+  const lines = ndjson.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, string>);
+  const aggs = Object.keys(lines[0] ?? {}).filter((k) => k !== "_time" && !by.includes(k));
+  return {
+    by,
+    aggs,
+    timed: lines.length > 0 && "_time" in lines[0],
+    rows: lines.map((obj) => ({ ms: parseTime(obj._time ?? "")[0], cells: [...by, ...aggs].map((c) => obj[c] ?? "") })),
+  };
+}
+
 export async function POST(request: Request) {
   const denied = guard(request, true);
   if (denied) return denied;
@@ -79,18 +96,20 @@ export async function POST(request: Request) {
   const q = typeof input.q === "string" ? input.q : "";
   const since = SINCE[input.range] ?? SINCE["15m"];
   const limit = Math.min(Math.max(Number(input.limit) || 200, 1), 5000);
-  // Minutes ahead of UTC (the negative of the browser's getTimezoneOffset), so histogram
-  // buckets start on the viewer's local hours.
+  // Minutes ahead of UTC (the negative of the browser's getTimezoneOffset), so histogram and
+  // "every" buckets start on the viewer's local hours.
   const tz = Number(input.tz);
   const offset = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? `${Math.round(tz)}m` : "0m";
+  const stats = analysis(q);
 
   const url = (path: string, extra: Record<string, string>) =>
     `${ROUTER}${path}?${new URLSearchParams({ q, ...(since && { since }), ...extra })}`;
   const started = Date.now();
-  const hitsPending = fetch(url("/hits", { offset }), { signal: AbortSignal.timeout(30_000) }).catch(() => null);
+  // /hits refuses a "|" query: there's no histogram of groups.
+  const hitsPending = stats === null ? fetch(url("/hits", { offset }), { signal: AbortSignal.timeout(30_000) }).catch(() => null) : null;
   let rowsRes: Response;
   try {
-    rowsRes = await fetch(url("/select", { limit: String(limit) }), { signal: AbortSignal.timeout(30_000) });
+    rowsRes = await fetch(url("/select", { limit: String(limit), offset }), { signal: AbortSignal.timeout(30_000) });
   } catch (err) {
     return fail(502, { error: `can't reach the router at ${ROUTER}: ${(err as Error).message}`, kind: "router-down", router: ROUTER });
   }
@@ -101,7 +120,9 @@ export async function POST(request: Request) {
       ? fail(400, { error: text, kind: "bad-query" })
       : fail(502, { error: `router answered ${rowsRes.status}: ${text}`, kind: "router-error", router: ROUTER });
   }
-  const rows = parseRows(await rowsRes.text());
+  const ndjson = await rowsRes.text();
+  const table = stats === null ? null : parseTable(ndjson, byFields(stats));
+  const rows = table ? [] : parseRows(ndjson);
 
   // /hits is optional: without it the rows still show. A router with no /hits route hands the
   // request to its GET / handler, which answers 400 rather than 404, so any failure counts.
@@ -115,6 +136,7 @@ export async function POST(request: Request) {
 
   const result: QueryResult = {
     rows,
+    table,
     matched: hits ? hits.counts.reduce((sum, n) => sum + n, 0) : null,
     hist: hits && { start: hits.start, step: hits.step, counts: hits.counts },
     stats: hits?.stats ?? null,
