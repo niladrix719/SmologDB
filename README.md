@@ -2,6 +2,8 @@
 
 A small logs storage time series database. Columnar parts with per-block bloom filters, LSM-style merges, sharding across storage nodes, and an agent with a disk queue.
 
+<img width="1920" height="986" alt="Screenshot 2026-12-08 at 2 36 12 AM" src="https://github.com/user-attachments/assets/85691f7f-b332-4aca-89cd-ffa78f35ff13" />
+
 ```
  app.log ──tail──┐
                  ├──> agent :9429 ──> router :9000 ──┬──> storage :9001
