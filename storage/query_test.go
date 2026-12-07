@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,10 @@ func TestParseStats(t *testing.T) {
 		{in: "ERROR | count() sort count asc", want: &storage.StatsQuery{Aggs: []storage.Agg{count}, Sort: "count"}},
 		{in: "ERROR | count() sort count", want: &storage.StatsQuery{Aggs: []storage.Agg{count}, Sort: "count"}},
 		{in: "ERROR | COUNT() BY service SORT count DESC", want: &storage.StatsQuery{Aggs: []storage.Agg{count}, By: []string{"service"}, Sort: "count", Desc: true}},
+		// clauses come in any order, so sort may name a by field that comes after it
+		{in: "ERROR | count() sort service by service", want: &storage.StatsQuery{Aggs: []storage.Agg{count}, By: []string{"service"}, Sort: "service"}},
+		{in: "ERROR | count() as n sort n", want: &storage.StatsQuery{Aggs: []storage.Agg{{Func: storage.AggCount, Name: "n"}}, Sort: "n"}},
+		{in: "ERROR | count() every 1m sort count", want: &storage.StatsQuery{Aggs: []storage.Agg{count}, Every: true, Step: time.Minute, Sort: "count"}},
 
 		{in: "ERROR | foo()", wantErr: "col 9: unknown function foo"},
 		{in: "ERROR | count(), foo()", wantErr: "col 18: unknown function foo"},
@@ -42,6 +47,24 @@ func TestParseStats(t *testing.T) {
 		{in: "ERROR | count() banana", wantErr: "col 17: unknown clause banana"},
 		{in: "ERROR | count() )", wantErr: "col 17: expected by, every, top or sort"},
 		{in: `ERROR | count() by "svc`, wantErr: "col 20: unclosed quote"},
+
+		// each clause at most once; the error points at the second one
+		{in: "ERROR | count() top 5 top 10", wantErr: "col 23: top given twice"},
+		{in: "ERROR | count() TOP 5 top 6", wantErr: "col 23: top given twice"},
+		{in: "ERROR | count() every 1m every 5m", wantErr: "col 26: every given twice"},
+		{in: "ERROR | count() by a by b", wantErr: "col 22: by given twice"},
+		{in: "ERROR | count() sort count sort count", wantErr: "col 28: sort given twice"},
+		// sort must name a by field or an aggregation, wherever the by clause is
+		{in: "ERROR | count() by service sort nope", wantErr: "col 33: sort: no column named nope"},
+		{in: "ERROR | count() sort nope by service", wantErr: "col 22: sort: no column named nope"},
+		// top would cut (bucket, group) rows, not whole series; points at top
+		{in: "ERROR | count() by service every 1m top 5", wantErr: "col 37: top can't be combined with every yet"},
+		{in: "ERROR | count() top 5 by service every 1m", wantErr: "col 17: top can't be combined with every yet"},
+		// two output columns with one name: one would overwrite the other
+		{in: "ERROR | count(), count()", wantErr: "col 18: two columns named count"},
+		{in: "ERROR | count() as n, avg(d) as n", wantErr: "col 23: two columns named n"},
+		{in: "ERROR | count() as service by service", wantErr: "col 31: two columns named service"},
+		{in: "ERROR | count() by a, a", wantErr: "col 23: two columns named a"},
 	}
 	for _, c := range cases {
 		pipe := strings.IndexByte(c.in, '|')
@@ -58,6 +81,50 @@ func TestParseStats(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%q:\n got  %+v\n want %+v", c.in, got, c.want)
+		}
+	}
+}
+
+func TestParseQuery(t *testing.T) {
+	word := func(tok string) storage.Filter { return storage.Filter{Column: "_msg", Token: tok} }
+	cases := []struct {
+		in        string
+		filters   []storage.Filter
+		wantStats bool
+		wantErr   string
+	}{
+		{in: "ERROR", filters: []storage.Filter{word("ERROR")}},
+		{in: "ERROR | count()", filters: []storage.Filter{word("ERROR")}, wantStats: true},
+		{in: "| count()", wantStats: true}, // no filters: every log
+		// a | inside quotes is part of the search, not the split
+		{in: `"a|b" | count()`, filters: []storage.Filter{{Column: "_msg", Token: "a|b", Kind: storage.MatchPhrase}}, wantStats: true},
+		{in: `service:"x | y"`, filters: []storage.Filter{{Column: "service", Token: "x | y", Kind: storage.MatchPhrase}}},
+
+		{in: "ERROR |", wantErr: "col 8: nothing after |"},
+		{in: "ERROR |   ", wantErr: "col 8: nothing after |"},
+		{in: `"oops | count()`, wantErr: "unclosed quote"}, // the | is inside the open quote, so ParseFilters sees it all
+		// errors after the | count columns from the start of the whole query
+		{in: "ERROR | foo()", wantErr: "col 9: unknown function foo"},
+		// a bare | always splits now: foo|bar is the filter foo and the analysis bar
+		{in: "foo|bar", wantErr: "col 8: expected ("},
+	}
+	for _, c := range cases {
+		pq, err := storage.ParseQuery(c.in, "_msg")
+		if c.wantErr != "" {
+			if err == nil || err.Error() != c.wantErr {
+				t.Errorf("%q: err = %v, want %q", c.in, err, c.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q: %v", c.in, err)
+			continue
+		}
+		if !slices.Equal(pq.Filters, c.filters) {
+			t.Errorf("%q: filters %+v, want %+v", c.in, pq.Filters, c.filters)
+		}
+		if (pq.Stats != nil) != c.wantStats {
+			t.Errorf("%q: stats %+v, want stats: %v", c.in, pq.Stats, c.wantStats)
 		}
 	}
 }

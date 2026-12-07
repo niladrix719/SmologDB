@@ -210,7 +210,6 @@ func runRouter(nodeAddrs []string, listenAddr string) {
 
 // newSelectHandler serves GET /select?q=...&limit=N&since=DURATION as newline-delimited
 // JSON, one row per line, newest first.
-// TODO(#10): not implemented yet. See TODO.md for the parameters and the output format.
 func newSelectHandler(s storage.LogStorage) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -234,7 +233,10 @@ func newSelectHandler(s storage.LogStorage) http.Handler {
 			limit = min(limit, 10000)
 		}
 		q := &storage.Query{MaxTimestamp: math.MaxInt64, Filters: pq.Filters, Limit: limit, Newest: true, AllowPartialResponse: true}
-		var d time.Duration
+		if pq.Stats != nil {
+			q.Limit = 0
+		}
+		var d, offset time.Duration
 		if v := params.Get("since"); v != "" {
 			if d, err = time.ParseDuration(v); err != nil {
 				http.Error(w, "bad since", http.StatusBadRequest)
@@ -242,8 +244,38 @@ func newSelectHandler(s storage.LogStorage) http.Handler {
 			}
 			q.MinTimestamp = time.Now().Add(-d).UnixNano()
 		}
+		if v := params.Get("offset"); v != "" {
+			if offset, err = time.ParseDuration(v); err != nil || offset < -14*time.Hour || offset > 14*time.Hour {
+				http.Error(w, "bad offset", http.StatusBadRequest)
+				return
+			}
+		}
+		if pq.Stats != nil {
+			pq.Stats.Offset = offset
+		}
 
 		rows, ss := s.Search(q)
+
+		if pq.Stats != nil {
+			if pq.Stats.Every && pq.Stats.Step == 0 {
+				now := time.Now().UnixNano()
+				from, to := now, now
+				if d > 0 {
+					from = now - int64(d)
+				}
+				for _, row := range rows {
+					if d == 0 {
+						from = min(from, row.Timestamp)
+					}
+					to = max(to, row.Timestamp)
+				}
+				pq.Stats.Step = time.Duration(autoStep(to - from))
+			}
+			rows = storage.Aggregate(pq.Stats, rows)
+			if limit > 0 && len(rows) > limit {
+				rows = rows[:limit]
+			}
+		}
 		w.Header().Set("content-type", "application/x-ndjson")
 		if ss != nil {
 			w.Header().Set("X-Nodes-Failed", strconv.Itoa(ss.NodesFailed))
@@ -254,7 +286,9 @@ func newSelectHandler(s storage.LogStorage) http.Handler {
 			for _, f := range row.Fields {
 				m[f.Name] = f.Value
 			}
-			m["_time"] = time.Unix(0, row.Timestamp).UTC().Format(time.RFC3339Nano)
+			if pq.Stats == nil || pq.Stats.Every {
+				m["_time"] = time.Unix(0, row.Timestamp).UTC().Format(time.RFC3339Nano)
+			}
 			enc.Encode(m)
 		}
 	})
@@ -272,6 +306,10 @@ func newHitsHandler(s storage.LogStorage) http.Handler {
 		pq, err := storage.ParseQuery(query, "_msg")
 		if err != nil {
 			http.Error(w, "bad q: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if pq.Stats != nil {
+			http.Error(w, "bad q: hits doesn't support a | part use /select", http.StatusBadRequest)
 			return
 		}
 		q := &storage.Query{MaxTimestamp: math.MaxInt64, Filters: pq.Filters, AllowPartialResponse: true}
@@ -294,6 +332,7 @@ func newHitsHandler(s storage.LogStorage) http.Handler {
 		}
 
 		rows, ss := s.Search(q)
+
 		from, to := now, now
 		if since > 0 {
 			from = now - int64(since)
@@ -305,19 +344,9 @@ func newHitsHandler(s storage.LogStorage) http.Handler {
 			to = max(to, row.Timestamp)
 		}
 
-		span := max(to-from, int64(time.Second))
-		step := (span + 60*int64(time.Second) - 1) / (60 * int64(time.Second)) * int64(time.Second)
-		for _, s := range []time.Duration{time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second,
-			time.Minute, 3 * time.Minute, 5 * time.Minute, 10 * time.Minute, 30 * time.Minute, time.Hour,
-			3 * time.Hour, 6 * time.Hour, 12 * time.Hour, 24 * time.Hour} {
-			if span <= 60*int64(s) {
-				step = int64(s)
-				break
-			}
-		}
+		step := autoStep(to - from)
+		start := storage.BucketStart(from, time.Duration(step), offset)
 
-		off := int64(offset)
-		start := (from+off)/step*step - off
 		counts := make([]int, (to-start)/step+1)
 		for _, row := range rows {
 			counts[(row.Timestamp-start)/step]++
@@ -331,6 +360,18 @@ func newHitsHandler(s storage.LogStorage) http.Handler {
 			Stats  *storage.SearchStats `json:"stats"`
 		}{Start: start / int64(time.Millisecond), Step: step / int64(time.Millisecond), Counts: counts, Stats: ss})
 	})
+}
+
+func autoStep(span int64) int64 {
+	span = max(span, int64(time.Second))
+	for _, s := range []time.Duration{time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second,
+		time.Minute, 3 * time.Minute, 5 * time.Minute, 10 * time.Minute, 30 * time.Minute, time.Hour,
+		3 * time.Hour, 6 * time.Hour, 12 * time.Hour, 24 * time.Hour} {
+		if span <= 60*int64(s) {
+			return int64(s)
+		}
+	}
+	return (span + 60*int64(time.Second) - 1) / (60 * int64(time.Second)) * int64(time.Second)
 }
 
 func withAdmin(next http.Handler) http.Handler {

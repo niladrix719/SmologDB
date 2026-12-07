@@ -29,13 +29,14 @@ type Agg struct {
 }
 
 type StatsQuery struct {
-	Aggs  []Agg
-	By    []string
-	Every bool
-	Step  time.Duration
-	Top   int
-	Sort  string
-	Desc  bool
+	Aggs   []Agg
+	By     []string
+	Every  bool
+	Step   time.Duration
+	Top    int
+	Sort   string
+	Desc   bool
+	Offset time.Duration
 }
 
 type ParsedQuery struct {
@@ -265,11 +266,17 @@ func ParseStats(s string, base int) (*StatsQuery, error) {
 
 	p := &parser{toks: tokens}
 	sq := &StatsQuery{}
+	names := map[string]bool{}
 	for {
+		start := p.peek().pos
 		a, err := p.parseAgg()
 		if err != nil {
 			return nil, err
 		}
+		if ok := names[a.Name]; ok {
+			return nil, &QueryError{Pos: start, Msg: "two columns named " + a.Name}
+		}
+		names[a.Name] = true
 		sq.Aggs = append(sq.Aggs, a)
 		if p.peek().kind != tokComma {
 			break
@@ -277,11 +284,17 @@ func ParseStats(s string, base int) (*StatsQuery, error) {
 		p.next()
 	}
 
+	seen := map[string]bool{}
+	var sortPos, topPos int
 	for p.peek().kind != tokEOF {
 		kw, err := p.expect(tokWord, "by, every, top or sort")
 		if err != nil {
 			return nil, err
 		}
+		if seen[strings.ToLower(kw.text)] {
+			return nil, &QueryError{Pos: kw.pos, Msg: strings.ToLower(kw.text) + " given twice"}
+		}
+		seen[strings.ToLower(kw.text)] = true
 		switch strings.ToLower(kw.text) {
 		case "by":
 			for {
@@ -289,6 +302,10 @@ func ParseStats(s string, base int) (*StatsQuery, error) {
 				if err != nil {
 					return nil, err
 				}
+				if ok := names[f.text]; ok {
+					return nil, &QueryError{Pos: f.pos, Msg: "two columns named " + f.text}
+				}
+				names[f.text] = true
 				sq.By = append(sq.By, f.text)
 				if p.peek().kind != tokComma {
 					break
@@ -310,6 +327,7 @@ func ParseStats(s string, base int) (*StatsQuery, error) {
 			}
 		case "top":
 			top, err := p.expect(tokWord, "a numeric value after top")
+			topPos = kw.pos
 			if err != nil {
 				return nil, err
 			}
@@ -318,6 +336,7 @@ func ParseStats(s string, base int) (*StatsQuery, error) {
 			}
 		case "sort":
 			f, err := p.expect(tokWord, "a column name after sort")
+			sortPos = f.pos
 			if err != nil {
 				return nil, err
 			}
@@ -331,6 +350,12 @@ func ParseStats(s string, base int) (*StatsQuery, error) {
 		default:
 			return nil, &QueryError{Pos: kw.pos, Msg: "unknown clause " + kw.text}
 		}
+	}
+	if sq.Sort != "" && !names[sq.Sort] {
+		return nil, &QueryError{Pos: sortPos, Msg: "sort: no column named " + sq.Sort}
+	}
+	if sq.Top > 0 && sq.Every {
+		return nil, &QueryError{Pos: topPos, Msg: "top can't be combined with every yet"}
 	}
 	return sq, nil
 }
