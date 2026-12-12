@@ -2,6 +2,8 @@ package storage_test
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -118,4 +120,71 @@ func TestStreamFilterHitsOneShard(t *testing.T) {
 
 	t.Logf("stream-filtered query over 8 shards: %s", ss)
 
+}
+
+func copyDir(t *testing.T, srcDir, dstDir string) {
+	t.Helper()
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(srcDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dstDir, entry.Name()), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A part left on disk but not named in parts.json (a crash between the
+// rename and the parts.json write) must be deleted on open, or the next
+// flush reuses its id and panics.
+func TestReopenDeletesUnlistedPart(t *testing.T) {
+	cfg := gen.DefaultConfig()
+	cfg.Rows = 100
+	cfg.SpanNanos = 3600 * 1e9
+	ds := gen.Generate(cfg)
+
+	dir := t.TempDir()
+	storage.ResetMetrics()
+	s := storage.MustOpenStorage(dir, &storage.Config{ShardsCount: 1})
+	s.MustAddRows(ds.Rows)
+	s.MustForceFlush()
+	s.MustClose()
+
+	partsDirs, err := filepath.Glob(filepath.Join(dir, "shard-0000", "*", "parts"))
+	if err != nil || len(partsDirs) != 1 {
+		t.Fatalf("parts dirs: %v (%v)", partsDirs, err)
+	}
+	partsDir := partsDirs[0]
+	copyDir(t, filepath.Join(partsDir, "part-000000"), filepath.Join(partsDir, "part-000001"))
+	if err := os.MkdirAll(filepath.Join(partsDir, "part-000002.tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	s2 := storage.MustOpenStorage(dir, &storage.Config{ShardsCount: 1})
+	defer s2.MustClose()
+	if _, err := os.Stat(filepath.Join(partsDir, "part-000001")); !os.IsNotExist(err) {
+		t.Fatalf("unlisted part left behind after reopen: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(partsDir, "part-000002.tmp")); !os.IsNotExist(err) {
+		t.Fatalf("stray tmp part left behind after reopen: %v", err)
+	}
+
+	s2.MustAddRows(ds.Rows)
+	s2.MustForceFlush()
+	if _, err := os.Stat(filepath.Join(partsDir, "part-000001")); err != nil {
+		t.Fatalf("flush after reopen did not write part-000001: %v", err)
+	}
+	q := &storage.Query{MinTimestamp: math.MinInt64, MaxTimestamp: math.MaxInt64}
+	got, _ := s2.Search(q)
+	if len(got) == 0 {
+		t.Fatal("search after reopen+flush found no rows")
+	}
 }
