@@ -18,6 +18,8 @@ make demo
 
 Starts two storage nodes, a router and an agent on localhost, feeds them fake logs, and runs a few queries. Ctrl+C to stop.
 
+Or download a binary from [Releases](https://github.com/niladrix719/SmologDB/releases), or use the [Docker image](#docker).
+
 To run it by hand:
 
 ```sh
