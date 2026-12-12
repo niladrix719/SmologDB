@@ -30,6 +30,20 @@ make build
 
 Storage keeps everything unless you pass `-retention-days N`.
 
+## Docker
+
+```sh
+docker network create smologdb
+docker run -d --network smologdb --name storage -v smologdb-data:/data \
+  ghcr.io/niladrix719/smologdb storage -data /data -listen 0.0.0.0:9001
+docker run -d --network smologdb --name router -p 127.0.0.1:9000:9000 \
+  ghcr.io/niladrix719/smologdb router -nodes storage:9001 -listen 0.0.0.0:9000
+docker run -d --network smologdb --name agent -p 127.0.0.1:9429:9429 -v smologdb-agent:/agent \
+  ghcr.io/niladrix719/smologdb agent -send-to router:9000 -dir /agent -listen 0.0.0.0:9429
+```
+
+Inside a container, pass `-listen 0.0.0.0:PORT`; the default `127.0.0.1` can't be reached from outside it. The `-p` flags above open the ports to your machine only. Set a login (see [Security](#security)) before opening them further.
+
 ## Ingest
 
 ```sh

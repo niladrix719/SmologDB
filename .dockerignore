@@ -1,0 +1,6 @@
+# Only the Go sources go into the build, so keys, logs and data folders never do.
+*
+!go.mod
+!go.sum
+!**/*.go
+ui
