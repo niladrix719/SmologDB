@@ -1,6 +1,6 @@
 "use client";
 
-import type { Row } from "../api/query/route";
+import type { Row } from "./run";
 
 // More distinct values than this (ids, trace ids) and a top-5 list says nothing useful.
 const MAX_LISTED = 20;

@@ -21,6 +21,11 @@ demo:
 ui:
 	cd ui && npm install && npm run dev
 
+# Rebuild the UI that the router serves at /ui/. Run and commit this before a release.
+ui-build:
+	cd ui && npm ci && npm run build
+	rm -rf cmd/smologdb/ui && cp -R ui/out cmd/smologdb/ui
+
 unit:
 	go test $$(go list ./... | grep -v /integration)
 

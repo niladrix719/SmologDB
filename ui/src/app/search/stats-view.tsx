@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Table } from "../api/query/route";
+import type { Table } from "./run";
 import { BarList, TimeChart, per, type Kind } from "../charts";
 import { Segmented, card, label } from "../controls";
 import { measureName, parseBuilt } from "./query";

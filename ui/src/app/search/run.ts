@@ -1,5 +1,8 @@
-import { guard } from "@/lib/guard";
-import { analysis, byFields } from "../../search/query";
+import { analysis, byFields } from "./query.ts";
+
+// Asks the router and shapes its answers for the page. It runs in the browser: the router
+// serves this page, so both are the same origin and the browser handles the login.
+export type Input = { q?: unknown; range?: unknown; limit?: unknown; tz?: unknown } | null;
 
 export type Field = { Name: string; Value: string };
 export type Row = { ts: string; ms: number; fields: Field[] };
@@ -85,16 +88,12 @@ function parseTable(ndjson: string, by: string[]): Table {
   };
 }
 
-export async function POST(request: Request) {
-  const denied = guard(request, true);
-  if (denied) return denied;
-  const ROUTER = process.env.SMOLOGDB_ROUTER ?? "http://127.0.0.1:9000";
-  const input = await request.json().catch(() => null);
+export async function runQuery(input: Input, ROUTER: string, get: (url: string) => Promise<Response>): Promise<Response> {
   if (!input || typeof input !== "object") {
     return Response.json({ error: "bad request body" }, { status: 400 });
   }
   const q = typeof input.q === "string" ? input.q : "";
-  const since = SINCE[input.range] ?? SINCE["15m"];
+  const since = SINCE[String(input.range)] ?? SINCE["15m"];
   const limit = Math.min(Math.max(Number(input.limit) || 200, 1), 5000);
   // Minutes ahead of UTC (the negative of the browser's getTimezoneOffset), so histogram and
   // "every" buckets start on the viewer's local hours.
@@ -102,35 +101,24 @@ export async function POST(request: Request) {
   const offset = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? `${Math.round(tz)}m` : "0m";
   const stats = analysis(q);
 
-  // The UI's own login, for a router or `smologdb auth` proxy that asks for one. Point
-  // SMOLOGDB_ROUTER at the proxy and give the UI a user that may call /select and /hits.
-  const user = process.env.SMOLOGDB_UI_USERNAME;
-  const headers: HeadersInit = user
-    ? { Authorization: "Basic " + Buffer.from(`${user}:${process.env.SMOLOGDB_UI_PASSWORD ?? ""}`).toString("base64") }
-    : {};
   const url = (path: string, extra: Record<string, string>) =>
     `${ROUTER}${path}?${new URLSearchParams({ q, ...(since && { since }), ...extra })}`;
   const started = Date.now();
   // /hits refuses a "|" query: there's no histogram of groups.
-  const hitsPending = stats === null ? fetch(url("/hits", { offset }), { headers, signal: AbortSignal.timeout(30_000) }).catch(() => null) : null;
+  const hitsPending = stats === null ? get(url("/hits", { offset })).catch(() => null) : null;
   let rowsRes: Response;
   try {
-    rowsRes = await fetch(url("/select", { limit: String(limit), offset }), { headers, signal: AbortSignal.timeout(30_000) });
+    // The Rows setting is for log lines. A "|" query gets every group the router will send: cut
+    // short, its chart would stop early, since groups come oldest bucket first.
+    // ponytail: past the router's cap of 10000 groups the newest are still the ones dropped.
+    rowsRes = await get(url("/select", { limit: String(stats === null ? limit : 10_000), offset }));
   } catch (err) {
-    // fetch only says "fetch failed"; the reason (refused, untrusted certificate, ...) is in cause.
-    const why = (err as Error & { cause?: Error }).cause?.message || (err as Error).message;
-    return fail(502, { error: `can't reach the router at ${ROUTER}: ${why}`, kind: "router-down", router: ROUTER });
+    return fail(502, { error: `can't reach the router at ${ROUTER}: ${(err as Error).message}`, kind: "router-down", router: ROUTER });
   }
   if (!rowsRes.ok) {
     const text = (await rowsRes.text()).trim();
     if (rowsRes.status === 401) {
-      return fail(502, {
-        error: user
-          ? "the router rejected the UI's login: check SMOLOGDB_UI_USERNAME and SMOLOGDB_UI_PASSWORD"
-          : "the router wants a login: start the UI with SMOLOGDB_UI_USERNAME and SMOLOGDB_UI_PASSWORD set",
-        kind: "router-error",
-        router: ROUTER,
-      });
+      return fail(502, { error: "the router wants a login: reload the page and enter it", kind: "router-error", router: ROUTER });
     }
     // A 400 is the query's fault (say, an unclosed quote); anything else is the cluster's.
     return rowsRes.status === 400

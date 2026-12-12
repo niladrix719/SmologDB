@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { QueryResult } from "../api/query/route";
+import type { QueryResult } from "./run";
 import { HitsTable, QueryPlan, TimeChart, per } from "../charts";
 import { card, ring } from "../controls";
 

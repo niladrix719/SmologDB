@@ -1,4 +1,4 @@
-import type { Field } from "../api/query/route";
+import type { Field } from "./run.ts";
 
 // The search syntax is storage.ParseFilters on the router; this is the little the UI needs to know.
 

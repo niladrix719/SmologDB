@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Histogram as Hist, Stats } from "./api/query/route";
+import type { Histogram as Hist, Stats } from "./search/run";
 
 const nf = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 

@@ -12,6 +12,8 @@ make ui      # the web UI at http://127.0.0.1:3000
 make unit    # run this before opening a PR
 ```
 
+Don't commit the built UI (`cmd/smologdb/ui`) in a pull request. The maintainer rebuilds it with `make ui-build` before a release.
+
 ## Picking an issue
 
 - Start with one labeled [`good first issue`](https://github.com/niladrix719/SmologDB/labels/good%20first%20issue).

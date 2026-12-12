@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Row } from "../api/query/route";
+import type { Row } from "./run";
 import { levelOf, type Level } from "./query";
 import { RowDetails } from "./row-details";
 

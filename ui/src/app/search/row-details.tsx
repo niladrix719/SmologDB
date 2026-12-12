@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import type { Row } from "../api/query/route";
+import type { Row } from "./run";
 
 // RFC 3339 with all nine digits, the way /select writes "_time".
 function isoNs(ts: string, ms: number) {

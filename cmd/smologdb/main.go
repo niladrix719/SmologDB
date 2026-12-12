@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"embed"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"math"
 	"net/http"
@@ -258,6 +260,9 @@ func (n *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+//go:embed all:ui
+var uiFiles embed.FS
+
 func runRouter(nodeAddrs []string, listenAddr string) {
 	s := netstorage.NewStorage(&netstorage.Config{
 		Addrs: nodeAddrs,
@@ -270,10 +275,15 @@ func runRouter(nodeAddrs []string, listenAddr string) {
 	mux.Handle("/select", newSelectHandler(s))
 	mux.Handle("/hits", newHitsHandler(s))
 	mux.Handle("/", handler)
+	ui, err := fs.Sub(uiFiles, "ui")
+	if err != nil {
+		log.Fatal(err)
+	}
+	mux.Handle("/ui/", http.StripPrefix("/ui/", http.FileServerFS(ui)))
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		err := listenAndServe(&http.Server{Addr: listenAddr, Handler: auth.Require(creds, withAdmin(mux))})
+		err := listenAndServe(&http.Server{Addr: listenAddr, Handler: auth.Require(creds, http.NewCrossOriginProtection().Handler(withAdmin(mux)))})
 		if err != nil {
 			log.Fatalf("router http server stopped: %v", err)
 		}

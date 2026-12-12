@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { QueryError, QueryResult } from "../api/query/route";
+import { runQuery, type QueryError, type QueryResult } from "./run";
 
 export const RANGES = [
   ["5m", "Last 5 minutes"],
@@ -42,12 +42,10 @@ function toURL(q: Query): string {
 }
 
 async function fetchQuery(q: Query, signal: AbortSignal): Promise<QueryResult> {
-  const res = await fetch("/api/query", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...q, tz: -new Date().getTimezoneOffset() }),
-    signal,
-  });
+  const input = { ...q, tz: -new Date().getTimezoneOffset() };
+  const res = await runQuery(input, window.location.origin, (url) =>
+    fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) }),
+  );
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const e = data as QueryError;

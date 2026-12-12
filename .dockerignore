@@ -3,4 +3,5 @@
 !go.mod
 !go.sum
 !**/*.go
+!cmd/smologdb/ui/**
 ui

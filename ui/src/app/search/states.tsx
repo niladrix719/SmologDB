@@ -61,14 +61,12 @@ export function NoData({ router, onRetry }: { router: string; onRetry: () => voi
 export function Failed({ failure, onRetry }: { failure: Failure; onRetry: () => void }) {
   const down = failure.kind === "router-down";
   return (
-    <Message alert title={down ? "Can't reach the router" : failure.kind === "network" ? "Can't reach this page's server" : "The router answered with an error"}>
+    <Message alert title={down ? "Can't reach the router" : failure.kind === "network" ? "Can't reach the router" : "The router answered with an error"}>
       {down ? (
         <>
-          <p>This page looks for the router at {failure.router ?? "127.0.0.1:9000"}, and nothing answered there.</p>
-          <p className="mt-4 text-fg">Start a local cluster from the repository:</p>
+          <p>Nothing answered at {failure.router}. Check that the router is running.</p>
+          <p className="mt-4 text-fg">To start a local cluster from the repository:</p>
           <Code>make demo</Code>
-          <p className="text-fg">Or point this page at your router:</p>
-          <Code>SMOLOGDB_ROUTER=http://your-router:9000 make ui</Code>
         </>
       ) : (
         <Code>{failure.message}</Code>
