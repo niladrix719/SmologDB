@@ -41,7 +41,7 @@ type Transport struct {
 }
 
 func (t *Transport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if t.Creds.Username == "" {
+	if t.Creds.Username == "" || r.Response != nil {
 		return t.Base.RoundTrip(r)
 	}
 	c := r.Clone(r.Context())

@@ -73,16 +73,16 @@ curl -G 'http://127.0.0.1:9000/select' -d since=1h \
 
 ## Security
 
-Off by default: anyone who can reach a port can read and write everything. There's no TLS yet, so run it on a private network, or put nginx or Caddy in front for HTTPS.
+Auth and TLS are both off until you configure them. Set a login, and turn on TLS unless the network is private.
 
-**1. One login for the cluster.** Set the same two variables on the storage nodes, the router and the agent:
+**1. One login for the cluster.** Set the same two variables on the storage nodes, the router, the agent and the `smologdb auth` proxy:
 
 ```sh
 export SMOLOGDB_AUTH_USERNAME=smologdb
 export SMOLOGDB_AUTH_PASSWORD=$(openssl rand -hex 32)
 ```
 
-Every port then answers 401 without that login (`/health` stays open), and each process sends it when it calls another. If it's missing on one process, auth is off there. Callers use it with `curl -u smologdb:...`.
+Every port then answers 401 without that login (`/health` stays open), and each process sends it when it calls another. Callers use it with `curl -u smologdb:...`.
 
 **2. A proxy for people and apps.** Give each user their own login, and say which paths they may call. They never learn the cluster password:
 
@@ -104,6 +104,27 @@ Every port then answers 401 without that login (`/health` stays open), and each 
 - A user has a `username` and `password`, or a `bearer_token`. Paths that match no `url_map` rule go to the user's own `url_prefix`, or are refused with 400 if they have none.
 - A `url_prefix` can list several servers (say, two routers). Each request goes to one of them: `load_balancing_policy` is `least_loaded` (default) or `first_available`. A server that fails is skipped until it answers again, and `retry_status_codes` lists answers, like `503`, that try the next one.
 - List servers that share the same storage. For two copies of your logs, send them from the agent to both clusters: `-send-to a,b`.
+
+**3. TLS.** Each process takes these flags at startup:
+
+| flag | what it does | who needs it |
+|---|---|---|
+| `-tls-cert`, `-tls-key` | serve HTTPS | storage, router, agent, auth |
+| `-tls-ca` | call others over HTTPS and trust this certificate | router, agent, auth |
+
+For a certificate of your own (it must name the addresses you use):
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout key.pem -out cert.pem \
+  -subj /CN=smologdb -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+
+./smologdb storage -data ./data -listen 127.0.0.1:9001 -tls-cert cert.pem -tls-key key.pem
+./smologdb router -nodes 127.0.0.1:9001 -tls-cert cert.pem -tls-key key.pem -tls-ca cert.pem
+```
+
+- Addresses in `-nodes` and `-send-to` stay `host:port`; in `auth.json`, write `https://` in `url_prefix`.
+- Callers need to trust the certificate too: `curl --cacert cert.pem`, or `NODE_EXTRA_CA_CERTS=cert.pem` for the UI, with `https://` in `SMOLOGDB_ROUTER`.
+- Give every process its TLS flags at the same time.
 
 ## Tests
 

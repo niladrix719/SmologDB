@@ -28,9 +28,11 @@ func NewProxy(cfg *Config) *Proxy {
 			users["Basic "+login] = u
 		}
 	}
+	base := http.DefaultTransport.(*http.Transport).Clone()
+	base.TLSClientConfig = cfg.BackendTLS
 	return &Proxy{
 		users:       users,
-		client:      &http.Client{Transport: &Transport{Creds: cfg.BackendCreds, Base: http.DefaultTransport}},
+		client:      &http.Client{Transport: &Transport{Creds: cfg.BackendCreds, Base: base}, Timeout: 30 * time.Second},
 		failTimeout: 3 * time.Second,
 	}
 }
@@ -71,7 +73,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, body []byte, b *backend, retryCodes []int) (retry bool) {
-	target := b.url.JoinPath(r.URL.Path)
+	target := b.url.JoinPath(r.URL.EscapedPath())
 	target.RawQuery = r.URL.RawQuery
 
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), bytes.NewReader(body))

@@ -2,6 +2,7 @@
 package internalapi
 
 import (
+	"crypto/tls"
 	"fmt"
 
 	"github.com/niladrix719/smologdb/storage"
@@ -316,4 +317,11 @@ func UnmarshalSearchStats(ss *storage.SearchStats, src []byte) ([]byte, error) {
 	ss.BytesReadFromDisk = int64(u)
 
 	return rest, nil
+}
+
+func Scheme(c *tls.Config) string {
+	if c != nil {
+		return "https"
+	}
+	return "http"
 }

@@ -22,7 +22,7 @@ func basic(user, pass string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
 }
 
-// TODO 1.1–1.3
+// Require refuses requests without the login, and leaves /health open.
 func TestRequire(t *testing.T) {
 	h := Require(Creds{Username: "agent", Password: "s3cret"}, ok)
 	for _, c := range []struct {
@@ -57,7 +57,7 @@ func TestRequire(t *testing.T) {
 	}
 }
 
-// TODO 1.4
+// Transport adds the login to a copy of the request.
 func TestTransport(t *testing.T) {
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.Header.Get("Authorization") }))
@@ -87,7 +87,7 @@ func loadJSON(t *testing.T, js string) (*Config, error) {
 	return LoadConfig(path)
 }
 
-// TODO 2.1–2.5
+// LoadConfig reads a good file and refuses bad ones.
 func TestLoadConfig(t *testing.T) {
 	cfg, err := loadJSON(t, `{"users":[
 		{"name":"grafana","bearer_token":"tok","url_prefix":["http://r1:9000","http://r2:9000"],"load_balancing_policy":"first_available"},
@@ -139,7 +139,7 @@ func index(r *Route, b *backend) int {
 	return -1
 }
 
-// TODO 3.2–3.4
+// least_loaded takes turns between idle backends and avoids busy and broken ones.
 func TestLeastLoaded(t *testing.T) {
 	r := route("", 3)
 	// Idle backends take turns.
@@ -174,7 +174,7 @@ func TestLeastLoaded(t *testing.T) {
 	}
 }
 
-// TODO 3.1, 3.3
+// first_available sticks to the first healthy backend.
 func TestFirstAvailable(t *testing.T) {
 	r := route("first_available", 3)
 	r.backends[0].concurrent.Store(100)
@@ -204,12 +204,12 @@ func deadAddr(t *testing.T) string {
 	return addr
 }
 
-// TODO 3.5–3.6
+// A broken backend is used again once it accepts connections.
 func TestBrokenBackendComesBack(t *testing.T) {
 	addr := deadAddr(t)
 	b := &backend{url: &url.URL{Scheme: "http", Host: addr}}
 	b.setBroken(20 * time.Millisecond)
-	b.setBroken(20 * time.Millisecond) // a second failure must not start a second check
+	b.setBroken(20 * time.Millisecond) // a second failure on a broken backend is fine
 	time.Sleep(100 * time.Millisecond)
 	if !b.broken.Load() {
 		t.Fatal("not broken while nothing listens")
@@ -256,7 +256,7 @@ func call(p *Proxy, method, target, auth, body string) (int, string) {
 	return w.Code, w.Body.String()
 }
 
-// TODO 4.1, 4.2, 5.2
+// The proxy lets in only users from its config.
 func TestProxyAuth(t *testing.T) {
 	a := backendNamed(t, "a")
 	p := proxyFor(t, fmt.Sprintf(`{"users":[
@@ -283,7 +283,7 @@ func TestProxyAuth(t *testing.T) {
 	}
 }
 
-// TODO 4.3, 5.1
+// src_paths picks the backends, the user's url_prefix is the default.
 func TestProxyRoutes(t *testing.T) {
 	sel, ins, def := backendNamed(t, "select"), backendNamed(t, "insert"), backendNamed(t, "default")
 	p := proxyFor(t, fmt.Sprintf(`{"users":[{"bearer_token":"tok","url_prefix":[%q],"url_map":[
@@ -307,7 +307,7 @@ func TestProxyRoutes(t *testing.T) {
 	}
 }
 
-// TODO 4.4, 4.5, 5.3
+// A request to a dead backend goes to the next one, body included.
 func TestProxyRetriesOnADeadBackend(t *testing.T) {
 	live := backendNamed(t, "live")
 	p := proxyFor(t, fmt.Sprintf(`{"users":[{"bearer_token":"tok","url_prefix":["http://%s",%q]}]}`, deadAddr(t), live))
@@ -319,7 +319,7 @@ func TestProxyRetriesOnADeadBackend(t *testing.T) {
 	}
 }
 
-// TODO 4.6
+// With every backend down the caller gets 502.
 func TestProxyAllBackendsDown(t *testing.T) {
 	p := proxyFor(t, fmt.Sprintf(`{"users":[{"bearer_token":"tok","url_prefix":["http://%s","http://%s"]}]}`, deadAddr(t), deadAddr(t)))
 	if code, body := call(p, "GET", "/select", "Bearer tok", ""); code != 502 {
@@ -327,7 +327,7 @@ func TestProxyAllBackendsDown(t *testing.T) {
 	}
 }
 
-// TODO 5.4, 5.5
+// Listed statuses are retried, others are passed to the caller.
 func TestProxyRetryStatusCodes(t *testing.T) {
 	var busyHits atomic.Int32
 	busy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

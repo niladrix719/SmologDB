@@ -117,13 +117,17 @@ export async function POST(request: Request) {
   try {
     rowsRes = await fetch(url("/select", { limit: String(limit), offset }), { headers, signal: AbortSignal.timeout(30_000) });
   } catch (err) {
-    return fail(502, { error: `can't reach the router at ${ROUTER}: ${(err as Error).message}`, kind: "router-down", router: ROUTER });
+    // fetch only says "fetch failed"; the reason (refused, untrusted certificate, ...) is in cause.
+    const why = (err as Error & { cause?: Error }).cause?.message || (err as Error).message;
+    return fail(502, { error: `can't reach the router at ${ROUTER}: ${why}`, kind: "router-down", router: ROUTER });
   }
   if (!rowsRes.ok) {
     const text = (await rowsRes.text()).trim();
     if (rowsRes.status === 401) {
       return fail(502, {
-        error: "the router wants a login: start the UI with SMOLOGDB_UI_USERNAME and SMOLOGDB_UI_PASSWORD set",
+        error: user
+          ? "the router rejected the UI's login: check SMOLOGDB_UI_USERNAME and SMOLOGDB_UI_PASSWORD"
+          : "the router wants a login: start the UI with SMOLOGDB_UI_USERNAME and SMOLOGDB_UI_PASSWORD set",
         kind: "router-error",
         router: ROUTER,
       });

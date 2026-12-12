@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -26,21 +28,31 @@ import (
 )
 
 const usage = `usage:
-  smologdb storage -data DIR [-listen ADDR] [-retention-days N]
-  smologdb router  -nodes ADDR,ADDR [-listen ADDR]
-  smologdb agent   -send-to ADDR[,ADDR] -dir DIR [-tail FILE,FILE] [-listen ADDR]
-  smologdb auth    -config FILE [-listen ADDR]
+  smologdb storage -data DIR [-listen ADDR] [-retention-days N] [-tls-cert FILE -tls-key FILE]
+  smologdb router  -nodes ADDR,ADDR [-listen ADDR] [-tls-cert FILE -tls-key FILE] [-tls-ca FILE]
+  smologdb agent   -send-to ADDR[,ADDR] -dir DIR [-tail FILE,FILE] [-listen ADDR] [-tls-cert FILE -tls-key FILE] [-tls-ca FILE]
+  smologdb auth    -config FILE [-listen ADDR] [-tls-cert FILE -tls-key FILE] [-tls-ca FILE]
 `
 
 var creds = auth.Creds{Username: os.Getenv("SMOLOGDB_AUTH_USERNAME"), Password: os.Getenv("SMOLOGDB_AUTH_PASSWORD")}
+var tlsCert, tlsKey, tlsCA string
 
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
+	if (creds.Username == "") != (creds.Password == "") {
+		log.Fatal("set both SMOLOGDB_AUTH_USERNAME and SMOLOGDB_AUTH_PASSWORD, or neither")
+	}
+	if creds.Username == "" && os.Args[1] != "auth" {
+		log.Printf("warning: SMOLOGDB_AUTH_USERNAME is not set, so this %s has no login", os.Args[1])
+	}
 	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	listen := fs.String("listen", "127.0.0.1:9000", "HTTP listen address")
+	fs.StringVar(&tlsCert, "tls-cert", "", "certificate file; serves HTTPS")
+	fs.StringVar(&tlsKey, "tls-key", "", "key file for -tls-cert")
+	fs.StringVar(&tlsCA, "tls-ca", "", "call other processes over HTTPS, trusting this certificate")
 	switch os.Args[1] {
 	case "storage":
 		data := fs.String("data", "", "data directory")
@@ -86,15 +98,38 @@ func main() {
 	}
 }
 
+func listenAndServe(srv *http.Server) error {
+	if tlsCert != "" || tlsKey != "" {
+		return srv.ListenAndServeTLS(tlsCert, tlsKey)
+	}
+	return srv.ListenAndServe()
+}
+
+func loadCA() *tls.Config {
+	if tlsCA == "" {
+		return nil
+	}
+	pem, err := os.ReadFile(tlsCA)
+	if err != nil {
+		log.Fatalf("-tls-ca: %v", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		log.Fatalf("-tls-ca: no certificate in %s", tlsCA)
+	}
+	return &tls.Config{RootCAs: pool}
+}
+
 func runAuth(users []auth.User, listenAddr string) {
 	au := auth.NewProxy(&auth.Config{
 		Users:        users,
 		BackendCreds: creds,
+		BackendTLS:   loadCA(),
 	})
 	srv := &http.Server{Addr: listenAddr, Handler: withAdmin(au)}
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Printf("auth http server stopped %v", err)
+		if err := listenAndServe(srv); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("auth http server stopped %v", err)
 		}
 	}()
 
@@ -112,11 +147,12 @@ func runAgent(destinations []string, dir, tailPaths, listenAddr string) {
 		Addrs:    destinations,
 		DataPath: dir,
 		Creds:    creds,
+		TLS:      loadCA(),
 	})
 	srv := &http.Server{Addr: listenAddr, Handler: auth.Require(creds, withAdmin(agent.NewReceiver(ag, nil)))}
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Printf("agent http server stopped: %v", err)
+		if err := listenAndServe(srv); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("agent http server stopped: %v", err)
 		}
 	}()
 	var tl *agent.Tailer
@@ -147,9 +183,9 @@ func runStorageNode(dataPath, listenAddr string, retentionDays int) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		err := http.ListenAndServe(listenAddr, auth.Require(creds, withAdmin(handler)))
+		err := listenAndServe(&http.Server{Addr: listenAddr, Handler: auth.Require(creds, withAdmin(handler))})
 		if err != nil {
-			log.Printf("storage http server stopped: %v", err)
+			log.Fatalf("storage http server stopped: %v", err)
 		}
 	}()
 	<-sigCh
@@ -217,7 +253,11 @@ func (n *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func runRouter(nodeAddrs []string, listenAddr string) {
-	s := netstorage.NewStorage(&netstorage.Config{Addrs: nodeAddrs, Creds: creds})
+	s := netstorage.NewStorage(&netstorage.Config{
+		Addrs: nodeAddrs,
+		Creds: creds,
+		TLS:   loadCA(),
+	})
 	handler := &routerHandler{s: s}
 	mux := http.NewServeMux()
 	mux.Handle("/internal/", internalapi.NewStorageNodeHandler(s))
@@ -227,9 +267,9 @@ func runRouter(nodeAddrs []string, listenAddr string) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		err := http.ListenAndServe(listenAddr, auth.Require(creds, withAdmin(mux)))
+		err := listenAndServe(&http.Server{Addr: listenAddr, Handler: auth.Require(creds, withAdmin(mux))})
 		if err != nil {
-			log.Printf("router http server stopped: %v", err)
+			log.Fatalf("router http server stopped: %v", err)
 		}
 	}()
 	<-sigCh

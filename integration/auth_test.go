@@ -92,6 +92,9 @@ func TestAuthEndToEnd(t *testing.T) {
 	if got := do("POST", proxy.URL+"/ingest", "writer", "w-pass", `{"_msg":"x"}`); got != http.StatusOK {
 		t.Fatalf("the proxy's user got %d, want 200", got)
 	}
+	if got := do("GET", proxy.URL+"/select?q=x", "writer", "w-pass", ""); got != http.StatusBadRequest {
+		t.Errorf("a user who may only ingest got %d from /select, want 400", got)
+	}
 	ag.WaitDrained(10 * time.Second)
 
 	// A log goes through all four hops and is stored.

@@ -4,6 +4,7 @@ package netselect
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,8 @@ type Config struct {
 	QueryTimeout time.Duration
 
 	Creds auth.Creds
+
+	TLS *tls.Config
 }
 
 type Storage struct {
@@ -33,6 +36,7 @@ type Storage struct {
 
 type storageNode struct {
 	addr    string
+	scheme  string
 	client  *http.Client
 	timeout time.Duration
 }
@@ -46,7 +50,8 @@ func NewStorage(cfg *Config) *Storage {
 	for i, addr := range cfg.Addrs {
 		nodes[i] = &storageNode{
 			addr:    addr,
-			client:  &http.Client{Transport: &auth.Transport{Creds: cfg.Creds, Base: &http.Transport{DisableKeepAlives: true}}},
+			scheme:  internalapi.Scheme(cfg.TLS),
+			client:  &http.Client{Transport: &auth.Transport{Creds: cfg.Creds, Base: &http.Transport{DisableKeepAlives: true, TLSClientConfig: cfg.TLS}}},
 			timeout: timeout,
 		}
 	}
@@ -108,7 +113,7 @@ func (s *Storage) Search(q *storage.Query) ([]storage.Row, *storage.SearchStats)
 
 func (s *Storage) MustForceFlush() {
 	for _, node := range s.nodes {
-		resp, err := node.client.Get(fmt.Sprintf("http://%s%s?version=%s", node.addr, internalapi.ForceFlushPath, internalapi.ProtocolVersion))
+		resp, err := node.client.Get(fmt.Sprintf("%s://%s%s?version=%s", node.scheme, node.addr, internalapi.ForceFlushPath, internalapi.ProtocolVersion))
 		if err != nil {
 			log.Printf("force flush %s: %v", node.addr, err)
 			continue
@@ -132,7 +137,7 @@ func (sn *storageNode) runQuery(q *storage.Query) ([]storage.Row, *storage.Searc
 	ctx, cancel := context.WithTimeout(context.Background(), sn.timeout)
 	defer cancel()
 	queryToSend := internalapi.MarshalQuery(nil, q)
-	req, err = http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("http://%s%s?version=%s", sn.addr, internalapi.SelectPath, internalapi.ProtocolVersion),
+	req, err = http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s://%s%s?version=%s", sn.scheme, sn.addr, internalapi.SelectPath, internalapi.ProtocolVersion),
 		bytes.NewReader(queryToSend))
 	if err != nil {
 		return nil, nil, &errUnavailable{err: err}
