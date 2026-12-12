@@ -98,7 +98,7 @@ func TestListenAndServeTLS(t *testing.T) {
 		t.Fatalf("https /health answered %d", resp.StatusCode)
 	}
 
-	plain, err := http.Get("http://" + addr + "/health")
+	plain, err := client.Get("http://" + addr + "/health")
 	if err != nil {
 		t.Fatal(err)
 	}

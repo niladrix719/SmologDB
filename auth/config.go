@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strings"
@@ -51,9 +52,11 @@ func LoadConfig(path string) (*Config, error) {
 	dec := json.NewDecoder(f)
 	dec.DisallowUnknownFields()
 
-	err = dec.Decode(&c)
-	if err != nil {
+	if err := dec.Decode(&c); err != nil {
 		return nil, err
+	}
+	if err := dec.Decode(struct{}{}); err != io.EOF {
+		return nil, fmt.Errorf("auth config %s: unexpected text after the JSON", path)
 	}
 	if len(c.Users) == 0 {
 		return nil, fmt.Errorf("auth config %s: no users", path)

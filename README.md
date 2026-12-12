@@ -82,7 +82,7 @@ export SMOLOGDB_AUTH_USERNAME=smologdb
 export SMOLOGDB_AUTH_PASSWORD=$(openssl rand -hex 32)
 ```
 
-Every port then answers 401 without that login (`/health` stays open), and each process sends it when it calls another. Callers use it with `curl -u smologdb:...`.
+The storage nodes, router and agent then answer 401 without that login (`/health` stays open), and each process sends it when it calls another. Call them with `curl -u smologdb:...`. The proxy (below) doesn't take it: it checks its own users and uses the cluster login only for its calls behind it.
 
 **2. A proxy for people and apps.** Give each user their own login, and say which paths they may call. They never learn the cluster password:
 

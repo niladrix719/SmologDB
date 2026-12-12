@@ -110,6 +110,7 @@ func TestLoadConfig(t *testing.T) {
 		"no credentials":           `{"users":[{"url_prefix":["http://x"]}]}`,
 		"a shared token":           `{"users":[{"bearer_token":"a","url_prefix":["http://x"]},{"bearer_token":"a","url_prefix":["http://y"]}]}`,
 		"nowhere to go":            `{"users":[{"bearer_token":"a"}]}`,
+		"text after the JSON":      `{"users":[{"bearer_token":"t","url_prefix":["http://a"]}]} {"users":[]}`,
 		"a url_map with no paths":  `{"users":[{"bearer_token":"a","url_map":[{"url_prefix":["http://x"]}]}]}`,
 		"a path without the slash": `{"users":[{"bearer_token":"a","url_map":[{"src_paths":["select"],"url_prefix":["http://x"]}]}]}`,
 		"a url_map with no URLs":   `{"users":[{"bearer_token":"a","url_map":[{"src_paths":["/select"]}]}]}`,
