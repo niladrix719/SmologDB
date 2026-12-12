@@ -71,6 +71,40 @@ curl -G 'http://127.0.0.1:9000/select' -d since=1h \
 | `sort col desc` | order the rows (`asc` by default) |
 | `top N` | keep the N groups with the most logs (not with `every` yet) |
 
+## Security
+
+Off by default: anyone who can reach a port can read and write everything. There's no TLS yet, so run it on a private network, or put nginx or Caddy in front for HTTPS.
+
+**1. One login for the cluster.** Set the same two variables on the storage nodes, the router and the agent:
+
+```sh
+export SMOLOGDB_AUTH_USERNAME=smologdb
+export SMOLOGDB_AUTH_PASSWORD=$(openssl rand -hex 32)
+```
+
+Every port then answers 401 without that login (`/health` stays open), and each process sends it when it calls another. If it's missing on one process, auth is off there. Callers use it with `curl -u smologdb:...`.
+
+**2. A proxy for people and apps.** Give each user their own login, and say which paths they may call. They never learn the cluster password:
+
+```sh
+./smologdb auth -config auth.json -listen 127.0.0.1:8427
+```
+
+```json
+{"users": [
+  {"name": "app", "username": "app", "password": "app-pass",
+   "url_map": [{"src_paths": ["/ingest"], "url_prefix": ["http://127.0.0.1:9429"]}]},
+  {"name": "dashboard", "bearer_token": "dash-token",
+   "url_map": [{"src_paths": ["/select", "/hits"], "url_prefix": ["http://127.0.0.1:9000"]}]}
+]}
+```
+
+- The UI is a user too: add one for it that may call `/select` and `/hits`, point the UI at the proxy and give it that login:
+  `SMOLOGDB_ROUTER=http://127.0.0.1:8427 SMOLOGDB_UI_USERNAME=... SMOLOGDB_UI_PASSWORD=... npm run dev`.
+- A user has a `username` and `password`, or a `bearer_token`. Paths that match no `url_map` rule go to the user's own `url_prefix`, or are refused with 400 if they have none.
+- A `url_prefix` can list several servers (say, two routers). Each request goes to one of them: `load_balancing_policy` is `least_loaded` (default) or `first_available`. A server that fails is skipped until it answers again, and `retry_status_codes` lists answers, like `503`, that try the next one.
+- List servers that share the same storage. For two copies of your logs, send them from the agent to both clusters: `-send-to a,b`.
+
 ## Tests
 
 ```sh

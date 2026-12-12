@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/niladrix719/smologdb/auth"
 	"github.com/niladrix719/smologdb/internalapi"
 	"github.com/niladrix719/smologdb/storage"
 )
@@ -37,6 +38,8 @@ type Config struct {
 	NodeDisableDuration time.Duration
 
 	DisableCompression bool
+
+	Creds auth.Creds
 }
 
 type Storage struct {
@@ -70,7 +73,7 @@ func NewStorage(cfg *Config) *Storage {
 	for _, addr := range cfg.Addrs {
 		n = append(n, &storageNode{
 			addr:    addr,
-			client:  &http.Client{Transport: &http.Transport{}, Timeout: 30 * time.Second},
+			client:  &http.Client{Transport: &auth.Transport{Creds: cfg.Creds, Base: &http.Transport{}}, Timeout: 30 * time.Second},
 			pending: make([]storage.Row, 0),
 		})
 	}

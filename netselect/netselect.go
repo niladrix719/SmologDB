@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/niladrix719/smologdb/auth"
 	"github.com/niladrix719/smologdb/internalapi"
 	"github.com/niladrix719/smologdb/storage"
 )
@@ -22,6 +23,8 @@ type Config struct {
 	DisableCompression bool
 
 	QueryTimeout time.Duration
+
+	Creds auth.Creds
 }
 
 type Storage struct {
@@ -43,7 +46,7 @@ func NewStorage(cfg *Config) *Storage {
 	for i, addr := range cfg.Addrs {
 		nodes[i] = &storageNode{
 			addr:    addr,
-			client:  &http.Client{Transport: &http.Transport{DisableKeepAlives: true}},
+			client:  &http.Client{Transport: &auth.Transport{Creds: cfg.Creds, Base: &http.Transport{DisableKeepAlives: true}}},
 			timeout: timeout,
 		}
 	}

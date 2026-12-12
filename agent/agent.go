@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/niladrix719/smologdb/auth"
 	"github.com/niladrix719/smologdb/internalapi"
 	"github.com/niladrix719/smologdb/storage"
 )
@@ -39,6 +40,8 @@ type Config struct {
 
 	RetryMinInterval time.Duration
 	RetryMaxInterval time.Duration
+
+	Creds auth.Creds
 }
 
 type DestStats struct {
@@ -87,7 +90,7 @@ func NewAgent(cfg *Config) *Agent {
 	for i, addr := range cfg.Addrs {
 		d := &destination{
 			addr:     addr,
-			client:   &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 30 * time.Second},
+			client:   &http.Client{Transport: &auth.Transport{Creds: cfg.Creds, Base: &http.Transport{DisableKeepAlives: true}}, Timeout: 30 * time.Second},
 			q:        mustOpenQueue(filepath.Join(cfg.DataPath, addr), cfg.MaxPendingBytes),
 			retryMin: cmp.Or(cfg.RetryMinInterval, DefaultRetryMinInterval),
 			retryMax: cmp.Or(cfg.RetryMaxInterval, DefaultRetryMaxInterval),

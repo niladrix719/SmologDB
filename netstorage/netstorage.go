@@ -2,6 +2,7 @@
 package netstorage
 
 import (
+	"github.com/niladrix719/smologdb/auth"
 	"github.com/niladrix719/smologdb/netinsert"
 	"github.com/niladrix719/smologdb/netselect"
 	"github.com/niladrix719/smologdb/storage"
@@ -13,6 +14,8 @@ type Config struct {
 	Insert netinsert.Config
 
 	Select netselect.Config
+
+	Creds auth.Creds
 }
 
 type Storage struct {
@@ -23,8 +26,10 @@ type Storage struct {
 func NewStorage(cfg *Config) *Storage {
 	insCfg := cfg.Insert
 	insCfg.Addrs = cfg.Addrs
+	insCfg.Creds = cfg.Creds
 	selCfg := cfg.Select
 	selCfg.Addrs = cfg.Addrs
+	selCfg.Creds = cfg.Creds
 
 	return &Storage{
 		ins: netinsert.NewStorage(&insCfg),

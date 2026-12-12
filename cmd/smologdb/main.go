@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/niladrix719/smologdb/agent"
+	"github.com/niladrix719/smologdb/auth"
 	"github.com/niladrix719/smologdb/internalapi"
 	"github.com/niladrix719/smologdb/netstorage"
 	"github.com/niladrix719/smologdb/storage"
@@ -28,7 +29,10 @@ const usage = `usage:
   smologdb storage -data DIR [-listen ADDR] [-retention-days N]
   smologdb router  -nodes ADDR,ADDR [-listen ADDR]
   smologdb agent   -send-to ADDR[,ADDR] -dir DIR [-tail FILE,FILE] [-listen ADDR]
+  smologdb auth    -config FILE [-listen ADDR]
 `
+
+var creds = auth.Creds{Username: os.Getenv("SMOLOGDB_AUTH_USERNAME"), Password: os.Getenv("SMOLOGDB_AUTH_PASSWORD")}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -65,18 +69,51 @@ func main() {
 			log.Fatal("-send-to and -dir are required")
 		}
 		runAgent(strings.Split(*sendTo, ","), *dir, *tail, *listen)
+	case "auth":
+		config := fs.String("config", "", "path for auth config")
+		fs.Parse(os.Args[2:])
+		if *config == "" {
+			log.Fatal("-config is required")
+		}
+		cf, err := auth.LoadConfig(*config)
+		if err != nil {
+			log.Fatalf("config: %v", err)
+		}
+		runAuth(cf.Users, *listen)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
 }
 
+func runAuth(users []auth.User, listenAddr string) {
+	au := auth.NewProxy(&auth.Config{
+		Users:        users,
+		BackendCreds: creds,
+	})
+	srv := &http.Server{Addr: listenAddr, Handler: withAdmin(au)}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Printf("auth http server stopped %v", err)
+		}
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	<-sigCh
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv.Shutdown(ctx)
+}
+
 func runAgent(destinations []string, dir, tailPaths, listenAddr string) {
 	ag := agent.NewAgent(&agent.Config{
 		Addrs:    destinations,
 		DataPath: dir,
+		Creds:    creds,
 	})
-	srv := &http.Server{Addr: listenAddr, Handler: withAdmin(agent.NewReceiver(ag, nil))}
+	srv := &http.Server{Addr: listenAddr, Handler: auth.Require(creds, withAdmin(agent.NewReceiver(ag, nil)))}
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Printf("agent http server stopped: %v", err)
@@ -110,7 +147,7 @@ func runStorageNode(dataPath, listenAddr string, retentionDays int) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		err := http.ListenAndServe(listenAddr, withAdmin(handler))
+		err := http.ListenAndServe(listenAddr, auth.Require(creds, withAdmin(handler)))
 		if err != nil {
 			log.Printf("storage http server stopped: %v", err)
 		}
@@ -180,7 +217,7 @@ func (n *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func runRouter(nodeAddrs []string, listenAddr string) {
-	s := netstorage.NewStorage(&netstorage.Config{Addrs: nodeAddrs})
+	s := netstorage.NewStorage(&netstorage.Config{Addrs: nodeAddrs, Creds: creds})
 	handler := &routerHandler{s: s}
 	mux := http.NewServeMux()
 	mux.Handle("/internal/", internalapi.NewStorageNodeHandler(s))
@@ -190,7 +227,7 @@ func runRouter(nodeAddrs []string, listenAddr string) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
-		err := http.ListenAndServe(listenAddr, withAdmin(mux))
+		err := http.ListenAndServe(listenAddr, auth.Require(creds, withAdmin(mux)))
 		if err != nil {
 			log.Printf("router http server stopped: %v", err)
 		}
