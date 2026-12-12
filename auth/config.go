@@ -55,7 +55,7 @@ func LoadConfig(path string) (*Config, error) {
 	if err := dec.Decode(&c); err != nil {
 		return nil, err
 	}
-	if err := dec.Decode(struct{}{}); err != io.EOF {
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return nil, fmt.Errorf("auth config %s: unexpected text after the JSON", path)
 	}
 	if len(c.Users) == 0 {
