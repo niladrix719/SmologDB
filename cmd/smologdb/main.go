@@ -32,15 +32,21 @@ const usage = `usage:
   smologdb router  -nodes ADDR,ADDR [-listen ADDR] [-tls-cert FILE -tls-key FILE] [-tls-ca FILE]
   smologdb agent   -send-to ADDR[,ADDR] -dir DIR [-tail FILE,FILE] [-listen ADDR] [-tls-cert FILE -tls-key FILE] [-tls-ca FILE]
   smologdb auth    -config FILE [-listen ADDR] [-tls-cert FILE -tls-key FILE] [-tls-ca FILE]
+  smologdb version
 `
 
 var creds = auth.Creds{Username: os.Getenv("SMOLOGDB_AUTH_USERNAME"), Password: os.Getenv("SMOLOGDB_AUTH_PASSWORD")}
 var tlsCert, tlsKey, tlsCA string
+var version = "dev"
 
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
+	}
+	if os.Args[1] == "version" {
+		fmt.Println(version)
+		return
 	}
 	if (creds.Username == "") != (creds.Password == "") {
 		log.Fatal("set both SMOLOGDB_AUTH_USERNAME and SMOLOGDB_AUTH_PASSWORD, or neither")
