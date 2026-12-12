@@ -102,19 +102,36 @@ export async function POST(request: Request) {
   const offset = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? `${Math.round(tz)}m` : "0m";
   const stats = analysis(q);
 
+  // The UI's own login, for a router or `smologdb auth` proxy that asks for one. Point
+  // SMOLOGDB_ROUTER at the proxy and give the UI a user that may call /select and /hits.
+  const user = process.env.SMOLOGDB_UI_USERNAME;
+  const headers: HeadersInit = user
+    ? { Authorization: "Basic " + Buffer.from(`${user}:${process.env.SMOLOGDB_UI_PASSWORD ?? ""}`).toString("base64") }
+    : {};
   const url = (path: string, extra: Record<string, string>) =>
     `${ROUTER}${path}?${new URLSearchParams({ q, ...(since && { since }), ...extra })}`;
   const started = Date.now();
   // /hits refuses a "|" query: there's no histogram of groups.
-  const hitsPending = stats === null ? fetch(url("/hits", { offset }), { signal: AbortSignal.timeout(30_000) }).catch(() => null) : null;
+  const hitsPending = stats === null ? fetch(url("/hits", { offset }), { headers, signal: AbortSignal.timeout(30_000) }).catch(() => null) : null;
   let rowsRes: Response;
   try {
-    rowsRes = await fetch(url("/select", { limit: String(limit), offset }), { signal: AbortSignal.timeout(30_000) });
+    rowsRes = await fetch(url("/select", { limit: String(limit), offset }), { headers, signal: AbortSignal.timeout(30_000) });
   } catch (err) {
-    return fail(502, { error: `can't reach the router at ${ROUTER}: ${(err as Error).message}`, kind: "router-down", router: ROUTER });
+    // fetch only says "fetch failed"; the reason (refused, untrusted certificate, ...) is in cause.
+    const why = (err as Error & { cause?: Error }).cause?.message || (err as Error).message;
+    return fail(502, { error: `can't reach the router at ${ROUTER}: ${why}`, kind: "router-down", router: ROUTER });
   }
   if (!rowsRes.ok) {
     const text = (await rowsRes.text()).trim();
+    if (rowsRes.status === 401) {
+      return fail(502, {
+        error: user
+          ? "the router rejected the UI's login: check SMOLOGDB_UI_USERNAME and SMOLOGDB_UI_PASSWORD"
+          : "the router wants a login: start the UI with SMOLOGDB_UI_USERNAME and SMOLOGDB_UI_PASSWORD set",
+        kind: "router-error",
+        router: ROUTER,
+      });
+    }
     // A 400 is the query's fault (say, an unclosed quote); anything else is the cluster's.
     return rowsRes.status === 400
       ? fail(400, { error: text, kind: "bad-query" })

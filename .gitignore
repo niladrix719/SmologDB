@@ -5,3 +5,5 @@ data-*/
 demo-data/
 cluster-data/
 benchmark/
+*.pem
+auth.json

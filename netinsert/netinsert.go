@@ -3,6 +3,7 @@ package netinsert
 
 import (
 	"bytes"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/niladrix719/smologdb/auth"
 	"github.com/niladrix719/smologdb/internalapi"
 	"github.com/niladrix719/smologdb/storage"
 )
@@ -37,6 +39,10 @@ type Config struct {
 	NodeDisableDuration time.Duration
 
 	DisableCompression bool
+
+	Creds auth.Creds
+
+	TLS *tls.Config
 }
 
 type Storage struct {
@@ -55,6 +61,7 @@ type Storage struct {
 
 type storageNode struct {
 	addr          string
+	scheme        string
 	client        *http.Client
 	pending       []storage.Row
 	mu            sync.Mutex
@@ -70,7 +77,8 @@ func NewStorage(cfg *Config) *Storage {
 	for _, addr := range cfg.Addrs {
 		n = append(n, &storageNode{
 			addr:    addr,
-			client:  &http.Client{Transport: &http.Transport{}, Timeout: 30 * time.Second},
+			scheme:  internalapi.Scheme(cfg.TLS),
+			client:  &http.Client{Transport: &auth.Transport{Creds: cfg.Creds, Base: &http.Transport{TLSClientConfig: cfg.TLS}}, Timeout: 30 * time.Second},
 			pending: make([]storage.Row, 0),
 		})
 	}
@@ -146,7 +154,7 @@ func (s *Storage) MustForceFlush() {
 	wg.Wait()
 
 	for _, node := range s.nodes {
-		resp, err := node.client.Get(fmt.Sprintf("http://%s%s?version=%s", node.addr, internalapi.ForceFlushPath, internalapi.ProtocolVersion))
+		resp, err := node.client.Get(fmt.Sprintf("%s://%s%s?version=%s", node.scheme, node.addr, internalapi.ForceFlushPath, internalapi.ProtocolVersion))
 		if err != nil {
 			log.Printf("force flush %s: %v", node.addr, err)
 			continue
@@ -245,7 +253,7 @@ func (sn *storageNode) sendInsertRequest(data []byte) error {
 	var err error
 	var resp *http.Response
 	var b []byte
-	resp, err = sn.client.Post(fmt.Sprintf("http://%s%s?version=%s", sn.addr, internalapi.InsertPath, internalapi.ProtocolVersion),
+	resp, err = sn.client.Post(fmt.Sprintf("%s://%s%s?version=%s", sn.scheme, sn.addr, internalapi.InsertPath, internalapi.ProtocolVersion),
 		"application/octet-stream",
 		bytes.NewReader(data))
 	if err != nil {

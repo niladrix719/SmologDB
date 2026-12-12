@@ -4,6 +4,7 @@ package agent
 import (
 	"bytes"
 	"cmp"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"log"
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/niladrix719/smologdb/auth"
 	"github.com/niladrix719/smologdb/internalapi"
 	"github.com/niladrix719/smologdb/storage"
 )
@@ -39,6 +41,9 @@ type Config struct {
 
 	RetryMinInterval time.Duration
 	RetryMaxInterval time.Duration
+
+	Creds auth.Creds
+	TLS   *tls.Config
 }
 
 type DestStats struct {
@@ -70,6 +75,7 @@ type Agent struct {
 
 type destination struct {
 	addr   string
+	scheme string
 	client *http.Client
 
 	mu     sync.Mutex
@@ -87,7 +93,8 @@ func NewAgent(cfg *Config) *Agent {
 	for i, addr := range cfg.Addrs {
 		d := &destination{
 			addr:     addr,
-			client:   &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 30 * time.Second},
+			scheme:   internalapi.Scheme(cfg.TLS),
+			client:   &http.Client{Transport: &auth.Transport{Creds: cfg.Creds, Base: &http.Transport{DisableKeepAlives: true, TLSClientConfig: cfg.TLS}}, Timeout: 30 * time.Second},
 			q:        mustOpenQueue(filepath.Join(cfg.DataPath, addr), cfg.MaxPendingBytes),
 			retryMin: cmp.Or(cfg.RetryMinInterval, DefaultRetryMinInterval),
 			retryMax: cmp.Or(cfg.RetryMaxInterval, DefaultRetryMaxInterval),
@@ -237,7 +244,7 @@ func (d *destination) sendBlock(block []byte) (sendResult, error) {
 	var resp *http.Response
 	var b []byte
 	var err error
-	resp, err = d.client.Post(fmt.Sprintf("http://%s%s?version=%s", d.addr, internalapi.InsertPath, internalapi.ProtocolVersion),
+	resp, err = d.client.Post(fmt.Sprintf("%s://%s%s?version=%s", d.scheme, d.addr, internalapi.InsertPath, internalapi.ProtocolVersion),
 		"application/octet-stream",
 		bytes.NewReader(block))
 	if err != nil {

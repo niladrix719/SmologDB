@@ -44,6 +44,7 @@ func TestSendBlock(t *testing.T) {
 	}))
 	d := &destination{
 		addr:   srv.Listener.Addr().String(),
+		scheme: "http",
 		client: &http.Client{Transport: &http.Transport{}, Timeout: 30 * time.Second},
 	}
 	block := []byte("opaque block bytes")
@@ -81,6 +82,7 @@ func TestSendBlock(t *testing.T) {
 func newTestDest(t *testing.T, srvAddr string) *destination {
 	d := &destination{
 		addr:     srvAddr,
+		scheme:   "http",
 		client:   &http.Client{Transport: &http.Transport{}},
 		q:        mustOpenQueue(t.TempDir(), 0),
 		retryMin: time.Millisecond,
