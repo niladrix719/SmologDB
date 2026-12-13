@@ -72,8 +72,10 @@ func mustOpenPartition(path string, day int64) *partition {
 	var parts []*part
 
 	maxId := -1
+	listed := make(map[string]bool, len(p.PartNames))
 
 	for _, name := range p.PartNames {
+		listed[name] = true
 		part := mustOpenPart(filepath.Join(path, partsDirname, name))
 		parts = append(parts, part)
 
@@ -83,6 +85,21 @@ func mustOpenPartition(path string, day int64) *partition {
 		}
 		if n > maxId {
 			maxId = n
+		}
+	}
+
+	// A crash between renaming a flushed part into place and writing
+	// parts.json leaves it unlisted; delete it (and any .tmp leftovers) so
+	// its id cannot collide with the next flush.
+	entries, err := os.ReadDir(filepath.Join(path, partsDirname))
+	if err != nil {
+		panic(err)
+	}
+	for _, entry := range entries {
+		if !listed[entry.Name()] {
+			if err := os.RemoveAll(filepath.Join(path, partsDirname, entry.Name())); err != nil {
+				panic(err)
+			}
 		}
 	}
 
