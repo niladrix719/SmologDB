@@ -154,12 +154,13 @@ func (s *Storage) MustForceFlush() {
 			toSend := node.pending
 			node.pending = nil
 			node.pendingBytes = 0
-			node.mu.Unlock()
 
 			done := make(chan struct{})
 			s.inFlightMu.Lock()
 			s.inFlight[done] = struct{}{}
 			s.inFlightMu.Unlock()
+
+			node.mu.Unlock()
 
 			if err := node.flush(s, toSend, done); err != nil {
 				log.Printf("%v", err)
@@ -269,12 +270,13 @@ func (sn *storageNode) flushLoop(s *Storage) {
 			sn.pending = nil
 			sn.pendingBytes = 0
 			sn.lastFlush = time.Now()
-			sn.mu.Unlock()
 
 			done := make(chan struct{})
 			s.inFlightMu.Lock()
 			s.inFlight[done] = struct{}{}
 			s.inFlightMu.Unlock()
+
+			sn.mu.Unlock()
 
 			if err := sn.flush(s, toSend, done); err != nil {
 				log.Printf("%v", err)
