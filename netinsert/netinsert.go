@@ -46,11 +46,13 @@ type Config struct {
 }
 
 type Storage struct {
-	nodes   []*storageNode
-	router  *router
-	bufPool sync.Pool
-	stop    chan struct{}
-	wg      sync.WaitGroup
+	nodes      []*storageNode
+	router     *router
+	bufPool    sync.Pool
+	stop       chan struct{}
+	inFlight   map[chan struct{}]struct{}
+	inFlightMu sync.Mutex
+	wg         sync.WaitGroup
 
 	maxInsertBlockSize  int
 	flushInterval       time.Duration
@@ -103,6 +105,7 @@ func NewStorage(cfg *Config) *Storage {
 		nodes:               n,
 		router:              r,
 		stop:                make(chan struct{}),
+		inFlight:            make(map[chan struct{}]struct{}),
 		maxInsertBlockSize:  maxInsertBlockSize,
 		flushInterval:       flushInterval,
 		nodeDisableDuration: nodeDisableDuration,
@@ -127,7 +130,13 @@ func (s *Storage) MustAddRows(rows []storage.Row) {
 			s.nodes[nIdx].pending = nil
 			s.nodes[nIdx].pendingBytes = 0
 			s.nodes[nIdx].lastFlush = time.Now()
-			if err := s.nodes[nIdx].flush(s, toSend); err != nil {
+
+			done := make(chan struct{})
+			s.inFlightMu.Lock()
+			s.inFlight[done] = struct{}{}
+			s.inFlightMu.Unlock()
+
+			if err := s.nodes[nIdx].flush(s, toSend, done); err != nil {
 				log.Printf("%v", err)
 			}
 		}
@@ -145,13 +154,31 @@ func (s *Storage) MustForceFlush() {
 			toSend := node.pending
 			node.pending = nil
 			node.pendingBytes = 0
+
+			done := make(chan struct{})
+			s.inFlightMu.Lock()
+			s.inFlight[done] = struct{}{}
+			s.inFlightMu.Unlock()
+
 			node.mu.Unlock()
-			if err := node.flush(s, toSend); err != nil {
+
+			if err := node.flush(s, toSend, done); err != nil {
 				log.Printf("%v", err)
 			}
 		}(node)
 	}
 	wg.Wait()
+
+	s.inFlightMu.Lock()
+	inFlight := make([]chan struct{}, 0, len(s.inFlight))
+	for done := range s.inFlight {
+		inFlight = append(inFlight, done)
+	}
+	s.inFlightMu.Unlock()
+
+	for _, done := range inFlight {
+		<-done
+	}
 
 	for _, node := range s.nodes {
 		resp, err := node.client.Get(fmt.Sprintf("%s://%s%s?version=%s", node.scheme, node.addr, internalapi.ForceFlushPath, internalapi.ProtocolVersion))
@@ -199,7 +226,13 @@ func (s *Storage) NodeReroutedRows() []int64 {
 	return counts
 }
 
-func (sn *storageNode) flush(s *Storage, rows []storage.Row) error {
+func (sn *storageNode) flush(s *Storage, rows []storage.Row, done chan struct{}) error {
+	defer func() {
+		s.inFlightMu.Lock()
+		delete(s.inFlight, done)
+		s.inFlightMu.Unlock()
+		close(done)
+	}()
 	if len(rows) == 0 {
 		return nil
 	}
@@ -237,8 +270,15 @@ func (sn *storageNode) flushLoop(s *Storage) {
 			sn.pending = nil
 			sn.pendingBytes = 0
 			sn.lastFlush = time.Now()
+
+			done := make(chan struct{})
+			s.inFlightMu.Lock()
+			s.inFlight[done] = struct{}{}
+			s.inFlightMu.Unlock()
+
 			sn.mu.Unlock()
-			if err := sn.flush(s, toSend); err != nil {
+
+			if err := sn.flush(s, toSend, done); err != nil {
 				log.Printf("%v", err)
 			}
 		}
